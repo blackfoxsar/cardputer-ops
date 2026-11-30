@@ -165,7 +165,7 @@ bool syncWithUi(uint32_t timeout_ms, std::string* out_msg) {
         cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
         cv.drawString(ui::fitCols("Server: " + g_ntp_server_buf, 36).c_str(), 12, 56);
         cv.drawString(("TZ: " + formatTzLabel(s.tz_offset_hours)).c_str(), 12, 74);
-        ui::drawHints("Waiting NTP...", "ESC / G0 cancel");
+        ui::drawHints("Waiting NTP...", "` / G0 cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

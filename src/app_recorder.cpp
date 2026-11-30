@@ -132,7 +132,7 @@ void drawRecScreen(const std::string& filename, uint32_t elapsed_ms, int peak_lv
         cv.fillRect(12, 74, bar_w, 10, bcol);
     }
 
-    ui::drawHints("Enter / Space stop", "ESC / G0 stop");
+    ui::drawHints("Enter / Space stop", "` / G0 stop");
     cv.pushSprite(0, 0);
 }
 
@@ -409,7 +409,7 @@ void playRecordingWav(const RecEntry& rec) {
         cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
         cv.drawString((audio_utils::formatMmSs(cur_sec) + " / " + audio_utils::formatMmSs(total_sec)).c_str(), 10, 82);
 
-        ui::drawHints("Space pause  ;. vol", "Enter / ESC stop");
+        ui::drawHints("Space pause  ;. vol", "Enter / ` stop");
         cv.pushSprite(0, 0);
     };
 
@@ -529,7 +529,7 @@ void runRecorderApp() {
             }
         }
 
-        ui::drawHints(cursor == 0 ? "Enter start rec" : "Enter play  D del", "ESC / G0 back");
+        ui::drawHints(cursor == 0 ? "Enter start rec" : "Enter play  D del", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

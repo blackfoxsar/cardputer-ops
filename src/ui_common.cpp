@@ -102,7 +102,7 @@ void waitKeyRelease(uint32_t max_ms) {
     g_repeat_count = 0;
 }
 
-KeyInput pollInput(uint32_t repeat_ms) {
+KeyInput pollInput(uint32_t repeat_ms, bool bare_backtick_as_esc) {
     app_alarm::checkBackground();
     M5Cardputer.update();
     KeyInput out;
@@ -122,7 +122,8 @@ KeyInput pollInput(uint32_t repeat_ms) {
         return out;
     }
 
-    bool is_esc = (st.fn && !st.word.empty() && (st.word[0] == '`' || st.word[0] == '~'));
+    bool is_backtick_key = !st.word.empty() && (st.word[0] == '`' || st.word[0] == '~');
+    bool is_esc = is_backtick_key && (st.fn || (bare_backtick_as_esc && !st.ctrl && !st.opt));
     bool non_repeat = st.enter || st.tab || is_esc;
 
     uint32_t now = millis();
@@ -163,6 +164,8 @@ KeyInput pollInput(uint32_t repeat_ms) {
             else if (lc == '/' || c == '?') out.right = true;
             else if (c == '`' || c == '~') out.esc = true;
             else out.ch = c;
+        } else if (bare_backtick_as_esc && !st.ctrl && !st.opt && (c == '`' || c == '~')) {
+            out.esc = true;
         } else {
             out.ch = c;
         }
@@ -318,7 +321,7 @@ void showToast(const char* title, const std::string& line1, const std::string& l
         if (scrollable) {
             std::string page = std::to_string(scroll + 1) + "-" +
                                std::to_string(std::min<size_t>(scroll + kMaxVis, rows.size())) + "/" +
-                               std::to_string(rows.size()) + "  ESC close";
+                               std::to_string(rows.size()) + "  ` close";
             drawHints(";. scroll", page.c_str());
         } else {
             drawHints("Press any key...");
@@ -360,7 +363,7 @@ bool promptConfirm(const char* title, const std::string& l1, const std::string& 
             g_canvas.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
             g_canvas.drawString(fitCols(l3, 37).c_str(), 8, 66);
         }
-        drawHints("Y confirm", "N / ESC cancel");
+        drawHints("Y confirm", "N / ` cancel");
         g_canvas.pushSprite(0, 0);
 
         KeyInput k = pollInput();
@@ -440,7 +443,7 @@ bool promptText(const char* title, const std::string& subtitle, std::string& val
         }
         g_canvas.pushSprite(0, 0);
 
-        KeyInput k = pollInput();
+        KeyInput k = pollInput(220, false);
         if (k.esc || k.btn_g0) {
             waitKeyRelease();
             return false;

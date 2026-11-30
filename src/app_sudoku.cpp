@@ -36,7 +36,7 @@ int showDifficultyMenu() {
             }
             cv.drawString(items[i], 14, y + 2);
         }
-        ui::drawHints("Enter / 1-3 play", "ESC / G0 back");
+        ui::drawHints("Enter / 1-3 play", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -135,7 +135,8 @@ void runSudokuApp() {
             drawSudokuGrid(puzzle.board, clues, has_results ? &results : nullptr,
                            cr, cc, labels[diff]);
 
-            KeyInput k = ui::pollInput();
+            // Keep bare ` disabled during Sudoku gameplay to avoid accidental exit next to '1'.
+            KeyInput k = ui::pollInput(220, false);
             ui::applyMenuNav(k);
             char lc = k.ch ? static_cast<char>(std::tolower(static_cast<unsigned char>(k.ch))) : 0;
 

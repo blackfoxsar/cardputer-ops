@@ -62,7 +62,7 @@ void runDbMeterApp() {
     ui::drawHeader("dB Meter");
     cv.setTextColor(cfg::COL_YELLOW, cfg::COL_BG);
     cv.drawString("Starting ES8311 mic...", 12, 48);
-    ui::drawHints("Please wait", "ESC / G0 cancel");
+    ui::drawHints("Please wait", "` / G0 cancel");
     cv.pushSprite(0, 0);
 
     if (!audio_hw::prepareMic(0x17, 0xCB)) {
@@ -223,7 +223,7 @@ void runDbMeterApp() {
                 cv.fillRect(bx, 112 - bh, 3, bh, levelColor(v));
             }
 
-            ui::drawHints("R rst  ,/. cal  Spc hold", "ESC / G0 back");
+            ui::drawHints("R rst  ,/. cal  Spc hold", "` / G0 back");
             cv.pushSprite(0, 0);
         }
     }

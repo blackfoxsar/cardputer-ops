@@ -64,7 +64,7 @@ bool gameOverScreen(int score, bool won) {
         std::string sc = "Score: " + std::to_string(score);
         cv.drawString(sc.c_str(), cfg::SCREEN_W / 2, 58);
         cv.setTextDatum(top_left);
-        ui::drawHints("R / Enter again", "ESC / G0 back");
+        ui::drawHints("R / Enter again", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

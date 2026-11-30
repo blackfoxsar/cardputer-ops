@@ -87,7 +87,7 @@ void runDateTimeApp() {
             cv.drawString(ui::fitCols(rows[idx], 36).c_str(), 10, y + 2);
         }
 
-        ui::drawHints(sel == 3 ? "Enter edit  ,/ step" : "Enter edit/sync", "ESC / G0 back");
+        ui::drawHints(sel == 3 ? "Enter edit  ,/ step" : "Enter edit/sync", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

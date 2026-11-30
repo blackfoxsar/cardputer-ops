@@ -248,7 +248,7 @@ bool showConnectionDetail(const std::string& ssid) {
         cv.drawString(g_conn_static ? "STATIC" : "DHCP", 232, 86);
         cv.setTextDatum(top_left);
 
-        ui::drawHints("D disconnect", "ESC / Enter list");
+        ui::drawHints("D disconnect", "` / Enter list");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -305,7 +305,7 @@ bool chooseIpMode(const std::string& display_ssid, IpPlan& plan) {
         } else {
             cv.drawString("Use Static IP if AP has no DHCP", 10, 76);
         }
-        ui::drawHints("Enter / 1-2 choose", "ESC / G0 cancel");
+        ui::drawHints("Enter / 1-2 choose", "` / G0 cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -365,7 +365,7 @@ bool editStaticIpForm(IpPlan& plan) {
             if (!vals[i].empty()) row += ": " + vals[i];
             cv.drawString(ui::fitCols(row, 37).c_str(), 8, y + 2);
         }
-        ui::drawHints("Enter edit/conn", "S conn  ESC cancel");
+        ui::drawHints("Enter edit/conn", "S conn  ` cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -505,7 +505,7 @@ bool connectToWifiFlow(const std::string& target_ssid, const std::string& pw, bo
                                           : (plan.use_dhcp ? "AP linked! Waiting DHCP..."
                                                            : "Applying Static IP...");
             cv.drawString(st_msg, 10, 62);
-            ui::drawHints((plan.use_dhcp && ever_l2) ? "S static IP" : "Connecting...", "ESC cancel");
+            ui::drawHints((plan.use_dhcp && ever_l2) ? "S static IP" : "Connecting...", "` cancel");
             cv.pushSprite(0, 0);
 
             KeyInput ck = ui::pollInput();
@@ -649,7 +649,7 @@ void runSavedWifiScreen() {
                 cv.setTextDatum(top_left);
             }
         }
-        ui::drawHints("Enter connect", "D del  ESC back");
+        ui::drawHints("Enter connect", "D del  ` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -731,7 +731,7 @@ void runWifiScannerApp() {
                 cv.setTextDatum(top_left);
             }
         }
-        ui::drawHints("Enter conn  S saved", connected ? "I info  R scan" : "R scan  ESC back");
+        ui::drawHints("Enter conn  S saved", connected ? "I info  R scan" : "R scan  ` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

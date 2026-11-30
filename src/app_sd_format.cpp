@@ -152,7 +152,9 @@ bool createDefaultSdLayout() {
         "  Audio Playback library folder. Put `.mp3` or `.wav` audio files here.\n"
         "  (Keep separate from `/recordings/` so voice memos and music stay organized.)\n"
         "- `/notes/`\n"
-        "  Text Editor default folder for notes and text files (`.txt`, `.md`, etc.).\n";
+        "  Text Editor default folder for notes and text files (`.txt`, `.md`, etc.).\n"
+        "- `/totp/`\n"
+        "  TOTP Authenticator `.txt` files (1 secret or `otpauth://totp/` URI per ASCII-named `.txt`).\n";
 
     SPI.begin(cfg::SD_SCK, cfg::SD_MISO, cfg::SD_MOSI, cfg::SD_CS);
     if (!SD.begin(cfg::SD_CS, SPI, 25000000)) {
@@ -168,6 +170,7 @@ bool createDefaultSdLayout() {
         cfg::SD_DIR_RECORDINGS,
         cfg::SD_DIR_MUSIC,
         cfg::SD_DIR_NOTES,
+        cfg::SD_DIR_TOTP,
     };
     for (const char* d : dirs) {
         if (!SD.exists(d)) {
@@ -269,7 +272,7 @@ void runSdFormatApp() {
 
         cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
         cv.drawString("Format as FAT32?", 10, 96);
-        ui::drawHints("Y next  Space opt", "N / ESC cancel");
+        ui::drawHints("Y next  Space opt", "N / ` cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

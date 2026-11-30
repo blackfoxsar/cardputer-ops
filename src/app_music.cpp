@@ -149,7 +149,7 @@ void runTestTone1kHz() {
             cv.setTextColor(cfg::COL_CYAN, cfg::COL_BG);
             cv.drawString(("Vol: " + std::to_string(vol_pct) + "%").c_str(), 8, 74);
 
-            ui::drawHints("Space:Mute  ;.:Vol", "Enter / ESC:Back");
+            ui::drawHints("Space:Mute  ;.:Vol", "Enter / `:Back");
             cv.pushSprite(0, 0);
         }
 
@@ -838,7 +838,7 @@ bool runNowPlaying(const std::vector<MusicTrack>& tracks, int& io_cursor) {
             cv.setTextColor(cfg::COL_ORANGE, cfg::COL_BG);
             cv.drawString(("Elapsed: " + audio_utils::formatMmSs(sec)).c_str(), 8, 84);
 
-            ui::drawHints("Space:Pause ,/:Prev/Nxt", ";.:Vol M:Rep ESC:List");
+            ui::drawHints("Space:Pause ,/:Prev/Nxt", ";.:Vol M:Rep `:List");
             cv.pushSprite(0, 0);
         }
 
@@ -953,7 +953,7 @@ void runMusicApp() {
             cv.drawString("No .mp3 / .wav in /music/", 8, 56);
         }
 
-        ui::drawHints("Enter play", "R rescan  ESC back");
+        ui::drawHints("Enter play", "R rescan  ` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

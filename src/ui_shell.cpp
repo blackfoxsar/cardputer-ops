@@ -12,6 +12,7 @@
 #include "app_alarm.h"
 #include "app_db_meter.h"
 #include "app_editor.h"
+#include "app_keyboard.h"
 #include "app_music.h"
 #include "app_net_tools.h"
 #include "app_recorder.h"
@@ -19,6 +20,7 @@
 #include "app_snake.h"
 #include "app_sudoku.h"
 #include "app_time.h"
+#include "app_totp.h"
 #include "app_wifi.h"
 #include "config.h"
 #include "csv_codec.h"
@@ -57,12 +59,15 @@ void runKeyGenDialog() {
             }
             cv.drawString(types[i], 12, y + 2);
         }
-        ui::drawHints("Enter choose", "ESC / G0 cancel");
+        ui::drawHints("Enter choose", "` / G0 cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
-        if (k.esc || k.btn_g0) return;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return;
+        }
         if (k.up) sel = (sel + 2) % 3;
         if (k.down) sel = (sel + 1) % 3;
         if (k.enter) {
@@ -127,7 +132,7 @@ void runKeyExportDialog(const std::string& priv_name, bool has_pub) {
 
             cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
             cv.drawString(ui::fitCols("/sd/ssh/keys/" + priv_name, 37).c_str(), 10, 76);
-            ui::drawHints("Enter / 1-2 export", "ESC cancel");
+            ui::drawHints("Enter / 1-2 export", "` cancel");
             cv.pushSprite(0, 0);
 
             KeyInput k = ui::pollInput();
@@ -212,7 +217,7 @@ void runKeyDetailScreen(const std::string& priv_name) {
         }
 
         bool scrollable = (lines.size() > kMaxVis);
-        ui::drawHints("E export SD", scrollable ? ";. scroll  ESC back" : "ESC / G0 back");
+        ui::drawHints("E export SD", scrollable ? ";. scroll  ` back" : "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -279,7 +284,7 @@ void runKeyImportSdScreen() {
             cv.drawString(ui::fitCols(opts[idx], 34).c_str(), 10, y + 2);
         }
 
-        ui::drawHints("Enter import", "ESC back");
+        ui::drawHints("Enter import", "` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -362,13 +367,16 @@ void runKeysScreen() {
                 cv.drawString(ui::fitCols(keys[idx], 34).c_str(), 10, y + 2);
             }
         }
-        ui::drawHints("G:Gen I:SD Enter", "D:Del ESC:Back");
+        ui::drawHints("G:Gen I:SD Enter", "D:Del `:Back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
         char lc = k.ch ? static_cast<char>(std::tolower(static_cast<unsigned char>(k.ch))) : 0;
-        if (k.esc || k.btn_g0) return;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return;
+        }
         if (lc == 'g') {
             runKeyGenDialog();
             keys = storage::listKeys(false);
@@ -440,12 +448,15 @@ std::string pickKeyDialog(const std::string& current) {
             }
             cv.drawString(ui::fitCols(opts[idx], 34).c_str(), 10, y + 2);
         }
-        ui::drawHints("Enter select", "ESC cancel");
+        ui::drawHints("Enter select", "` cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
-        if (k.esc || k.btn_g0) return current;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return current;
+        }
         if (k.up) {
             sel = (sel - 1 + static_cast<int>(opts.size())) % static_cast<int>(opts.size());
             if (sel < scroll) scroll = sel;
@@ -505,14 +516,17 @@ bool editHostForm(HostProfile& p, bool is_new) {
             cv.drawString(ui::fitCols(row, 37).c_str(), 8, y + 2);
         }
 
-        ui::drawHints("Enter edit/toggle", "S save  ESC cancel");
+        ui::drawHints("Enter edit/toggle", "S save  ` cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
         char lc = k.ch ? static_cast<char>(std::tolower(static_cast<unsigned char>(k.ch))) : 0;
 
-        if (k.esc || k.btn_g0) return false;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return false;
+        }
         if (k.up) {
             cursor = (cursor - 1 + kFields) % kFields;
             if (cursor < scroll) scroll = cursor;
@@ -667,10 +681,16 @@ int runSessionOverlay() {
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
-        if (k.esc || k.btn_g0) return 0;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return 0;
+        }
         if (k.up) sel = (sel + 3) % 4;
         if (k.down) sel = (sel + 1) % 4;
-        if (k.enter) return sel;
+        if (k.enter) {
+            ui::waitKeyRelease();
+            return sel;
+        }
         delay(25);
     }
 }
@@ -710,13 +730,14 @@ void runSshSession(const HostProfile& profile) {
             cv.setTextDatum(top_left);
             cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
             cv.drawString(ui::fitCols(g_ssh.statusText(), 36).c_str(), 10, 62);
-            ui::drawHints("G0 / ESC cancel");
+            ui::drawHints("` / G0 cancel");
             cv.pushSprite(0, 0);
 
             KeyInput k = ui::pollInput();
             if (k.esc || k.btn_g0) {
                 g_ssh.disconnect();
                 logger.stop();
+                ui::waitKeyRelease();
                 return;
             }
             delay(30);
@@ -792,7 +813,7 @@ void runSshSession(const HostProfile& profile) {
         }
         logger.pollFlush();
 
-        KeyInput k = ui::pollInput(90);
+        KeyInput k = ui::pollInput(90, false);
         if (k.btn_g0) {
             int action = runSessionOverlay();
             if (action == 1) {
@@ -903,7 +924,7 @@ void runHostsScreen() {
                 cv.setTextDatum(top_left);
             }
         }
-        ui::drawHints("Enter:Go N:New E:Edit", "D:Del ESC:Back");
+        ui::drawHints("Enter:Go N:New E:Edit", "D:Del `:Back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -975,12 +996,15 @@ void runSdSyncScreen() {
         }
         cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
         cv.drawString("CSV: hosts.csv, wifi.csv, keys/*", 12, 82);
-        ui::drawHints("Enter run", "ESC back");
+        ui::drawHints("Enter run", "` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
         ui::applyMenuNav(k);
-        if (k.esc || k.btn_g0) return;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return;
+        }
         if (k.up || k.down) sel = 1 - sel;
         if (k.enter) {
             SyncReport rep = (sel == 0) ? storage::importFromSD() : storage::exportToSD();
@@ -1031,7 +1055,7 @@ void runSettingsScreen() {
                            std::to_string(fs.total_bytes / 1024) + " KB";
         cv.drawString(heap_s.c_str(), 10, 86);
         cv.drawString(fs_s.c_str(), 10, 101);
-        ui::drawHints("Enter toggle/run", "ESC back");
+        ui::drawHints("Enter toggle/run", "` back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -1063,11 +1087,14 @@ void runSettingsScreen() {
 
 void runToolsFolderApp() {
     int cursor = 0;
-    const char* items[4] = {
+    constexpr int kToolCount = 6;
+    const char* items[kToolCount] = {
         "1. Alarm",
         "2. dB Meter",
         "3. Text Editor",
         "4. Format SD Card",
+        "5. TOTP",
+        "6. Keyboard (USB/BLE)",
     };
 
     ui::waitKeyRelease();
@@ -1076,17 +1103,17 @@ void runToolsFolderApp() {
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader("Tools");
 
-        for (int i = 0; i < 4; ++i) {
-            int y = 28 + i * 20;
+        for (int i = 0; i < kToolCount; ++i) {
+            int y = 24 + i * 15;
             if (i == cursor) {
-                cv.fillRect(4, y - 2, 232, 17, cfg::COL_ORANGE);
+                cv.fillRect(4, y - 1, 232, 14, cfg::COL_ORANGE);
                 cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
             } else {
                 cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
             }
             cv.drawString(items[i], 10, y + 2);
         }
-        ui::drawHints("Enter / 1-4 open", "ESC / G0 back");
+        ui::drawHints("Enter / 1-6 open", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -1097,10 +1124,10 @@ void runToolsFolderApp() {
         }
 
         int open_idx = -1;
-        if (k.up) cursor = (cursor + 3) % 4;
-        else if (k.down) cursor = (cursor + 1) % 4;
+        if (k.up) cursor = (cursor + kToolCount - 1) % kToolCount;
+        else if (k.down) cursor = (cursor + 1) % kToolCount;
         else if (k.enter) open_idx = cursor;
-        else if (k.ch >= '1' && k.ch <= '4') {
+        else if (k.ch >= '1' && k.ch <= '6') {
             cursor = k.ch - '1';
             open_idx = cursor;
         }
@@ -1117,6 +1144,12 @@ void runToolsFolderApp() {
         } else if (open_idx == 3) {
             runSdFormatApp();
             ui::waitKeyRelease();
+        } else if (open_idx == 4) {
+            runTotpApp();
+            ui::waitKeyRelease();
+        } else if (open_idx == 5) {
+            runKeyboardApp();
+            ui::waitKeyRelease();
         }
         delay(25);
     }
@@ -1124,9 +1157,11 @@ void runToolsFolderApp() {
 
 void runSettingsFolderApp() {
     int cursor = 0;
-    const char* items[2] = {
+    constexpr int kSetCount = 3;
+    const char* items[kSetCount] = {
         "1. Wi-Fi",
         "2. Date & Time",
+        "3. Bluetooth (BLE)",
     };
 
     ui::waitKeyRelease();
@@ -1135,7 +1170,7 @@ void runSettingsFolderApp() {
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader("Settings");
 
-        for (int i = 0; i < 2; ++i) {
+        for (int i = 0; i < kSetCount; ++i) {
             int y = 30 + i * 22;
             if (i == cursor) {
                 cv.fillRect(6, y - 2, 228, 18, cfg::COL_ORANGE);
@@ -1145,7 +1180,7 @@ void runSettingsFolderApp() {
             }
             cv.drawString(items[i], 12, y + 2);
         }
-        ui::drawHints("Enter / 1-2 open", "ESC / G0 back");
+        ui::drawHints("Enter / 1-3 open", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -1156,9 +1191,10 @@ void runSettingsFolderApp() {
         }
 
         int open_idx = -1;
-        if (k.up || k.down) cursor = 1 - cursor;
+        if (k.up) cursor = (cursor + kSetCount - 1) % kSetCount;
+        else if (k.down) cursor = (cursor + 1) % kSetCount;
         else if (k.enter) open_idx = cursor;
-        else if (k.ch >= '1' && k.ch <= '2') {
+        else if (k.ch >= '1' && k.ch <= '3') {
             cursor = k.ch - '1';
             open_idx = cursor;
         }
@@ -1168,6 +1204,9 @@ void runSettingsFolderApp() {
             ui::waitKeyRelease();
         } else if (open_idx == 1) {
             runDateTimeApp();
+            ui::waitKeyRelease();
+        } else if (open_idx == 2) {
+            runBluetoothSettingsApp();
             ui::waitKeyRelease();
         }
         delay(25);
@@ -1197,7 +1236,7 @@ void runGamesFolderApp() {
             }
             cv.drawString(items[i], 12, y + 2);
         }
-        ui::drawHints("Enter / 1-2 play", "ESC / G0 back");
+        ui::drawHints("Enter / 1-2 play", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -1251,7 +1290,7 @@ void runSshClientApp() {
             }
             cv.drawString(items[i], 10, y + 2);
         }
-        ui::drawHints("Enter / 1-4 open", "ESC / G0 back");
+        ui::drawHints("Enter / 1-4 open", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

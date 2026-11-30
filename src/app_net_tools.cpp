@@ -338,7 +338,7 @@ void runPingApp() {
         }
         cv.drawString(ui::fitCols(stats, 38).c_str(), 8, 102);
 
-        ui::drawHints(paused ? "Space resume  R reset" : "Space pause  R reset", "ESC / G0 back");
+        ui::drawHints(paused ? "Space resume  R reset" : "Space pause  R reset", "` / G0 back");
         cv.pushSprite(0, 0);
     };
 
@@ -447,7 +447,7 @@ void executeDigQuery(const std::string& domain, uint16_t qtype, const std::strin
     cv.drawString(ui::fitCols(domain + " (" + dns_wire::typeName(qtype) + ")", 36).c_str(), 10, 44);
     cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
     cv.drawString(("Server: " + std::string(dns_ip.toString().c_str())).c_str(), 10, 64);
-    ui::drawHints("Querying UDP/53...", "ESC cancel");
+    ui::drawHints("Querying UDP/53...", "` cancel");
     cv.pushSprite(0, 0);
 
     WiFiUDP udp;
@@ -537,7 +537,7 @@ void executeDigQuery(const std::string& domain, uint16_t qtype, const std::strin
         }
 
         bool scrollable = lines.size() > kMaxVis;
-        ui::drawHints(scrollable ? ";. scroll" : "Done", "ESC / G0 back");
+        ui::drawHints(scrollable ? ";. scroll" : "Done", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -596,7 +596,7 @@ void runDigApp() {
             }
             cv.drawString(ui::fitCols(rows[i], 36).c_str(), 10, y + 2);
         }
-        ui::drawHints(cursor == 1 ? ",/ cycle type  G run" : "Enter edit  G run", "ESC / G0 back");
+        ui::drawHints(cursor == 1 ? ",/ cycle type  G run" : "Enter edit  G run", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -719,7 +719,7 @@ void runMtrApp() {
             cv.drawString(ui::fitCols(line, 38).c_str(), 6, y);
         }
 
-        ui::drawHints(paused ? "Space run  R rst ;." : "Space pause R rst ;.", "ESC / G0 back");
+        ui::drawHints(paused ? "Space run  R rst ;." : "Space pause R rst ;.", "` / G0 back");
         cv.pushSprite(0, 0);
     };
 
@@ -811,7 +811,7 @@ void runNetToolsMenu() {
             }
             cv.drawString(items[i], 12, y + 2);
         }
-        ui::drawHints("Enter / 1-3 open", "ESC / G0 back");
+        ui::drawHints("Enter / 1-3 open", "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

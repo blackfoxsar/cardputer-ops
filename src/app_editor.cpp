@@ -202,7 +202,7 @@ int promptSaveOnExit(const std::string& fname) {
         cv.drawString(ui::fitCols(fname, 36).c_str(), 10, 34);
         cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
         cv.drawString("Save changes before closing?", 10, 54);
-        ui::drawHints("Y save  N discard", "ESC back to edit");
+        ui::drawHints("Y save  N discard", "` back to edit");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();
@@ -299,11 +299,11 @@ void editFileLoop(const std::string& path) {
             }
         }
 
-        ui::drawHints("Fn+arrows move  Ctrl+S save", "ESC / G0 close");
+        ui::drawHints("Fn+arr move  ^S save", "Fn+`/G0 close");
         cv.pushSprite(0, 0);
 
-        // Poll without applyMenuNav so ; . , / type directly into the file!
-        KeyInput k = ui::pollInput(90);
+        // Poll without applyMenuNav or bare backtick exit so ; . , / and ` type directly into the file!
+        KeyInput k = ui::pollInput(90, false);
         if (k.esc || k.btn_g0) {
             if (!dirty) {
                 ui::waitKeyRelease();
@@ -456,7 +456,7 @@ void runTextEditorApp() {
         const auto& cur = list[cursor];
         const char* left_h = cur.is_new_action ? "Enter new file"
                                                : (cur.is_dir ? "Enter open dir" : "Enter edit  D del");
-        ui::drawHints(left_h, "ESC / G0 back");
+        ui::drawHints(left_h, "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput();

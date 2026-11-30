@@ -4,7 +4,7 @@ Native C++ all-in-one firmware for the **M5Stack Cardputer-Adv** (ESP32-S3, TCA8
 
 ## Built-in Apps
 
-The launcher uses a two-column grid (`1-7` hotkeys or `; . , /` navigation + `Enter`), with a persistent top-right status bar across every screen showing current time (`HH:mm`), Wi-Fi status icon, and battery percentage (`GPIO10`), plus the current date (`yyyy-MM-dd`) on the home screen. Most screens exit/go back uniformly via `ESC` (`Fn+\``) or `BtnG0`.
+The launcher uses a two-column grid (`1-7` hotkeys or `; . , /` navigation + `Enter`), with a persistent top-right status bar across every screen showing current time (`HH:mm`), Wi-Fi status icon, and battery percentage (`GPIO10`), plus the current date (`yyyy-MM-dd`) on the home screen. Most screens exit/go back directly via `` ` `` (as well as `Fn+\`` or `BtnG0`), while SSH terminal, Text Editor, text input prompts, and Sudoku gameplay retain `Fn+\`` / `BtnG0`.
 
 1. **SSH Client**
    - **Quick-connect host list**: Stores host profiles (Host, User, Password, Port, Key file, Legacy flag, Alias), showing `[L]`/`[K]`/`[P]` badges and `Enter:Go N:New E:Edit D:Del` hints.
@@ -27,12 +27,15 @@ The launcher uses a two-column grid (`1-7` hotkeys or `; . , /` navigation + `En
    - **1. Alarm**: Configure up to 6 alarms (`HH:MM`, Daily/Once, custom label, adjustable volume) persisted in LittleFS `/alarms.cfg`, with background trigger + 5-minute snooze.
    - **2. dB Meter**: Real-time ES8311 microphone sound level meter showing dB SPL, Quiet/Moderate/Loud/High level, Min/Avg/Peak stats, rolling bar history, and adjustable calibration offset.
    - **3. Text Editor**: microSD file browser (defaulting to `/notes/`, able to traverse up to `/`) and multi-line text editor (`Fn` arrows, `Ctrl+S` save, unsaved-change prompt).
-   - **4. Format SD Card**: Detects microSD card type/capacity, formats to **FAT32** after two-step `Y` -> `Enter` confirmation, and optionally initializes `/ssh`, `/ssh/keys`, `/ssh/logs`, `/recordings`, `/music`, `/notes`, and `/README.md`.
+   - **4. Format SD Card**: Detects microSD card type/capacity, formats to **FAT32** after two-step `Y` -> `Enter` confirmation, and optionally initializes `/ssh`, `/ssh/keys`, `/ssh/logs`, `/recordings`, `/music`, `/notes`, `/totp`, and `/README.md`.
+   - **5. TOTP**: RFC 6238 TOTP authenticator (`SHA1`/`SHA256`/`SHA512`, 6–8 digits, 15–300 s) persisted in LittleFS `/totp.cfg`; imports individual or batch `.txt` files from `/sd/totp/` (one TOTP per `.txt`, taking the ASCII-only entry name from the filename) and shows an on-screen incorrect-time warning whenever Wi-Fi is disconnected.
+   - **6. Keyboard (USB/BLE)**: Turns Cardputer-Adv into a **USB wired HID keyboard** (TinyUSB composite CDC+HID via `-DARDUINO_USB_MODE=0`) or **Bluetooth LE (BLE HOGP) keyboard** (`Cardputer-Adv KB` via `arduino-esp32` NimBLE `BLEHIDDevice`). Guides the user to connect the USB cable or pair Bluetooth first, confirms before entering full passthrough input mode (mapping `Opt` to Win/Cmd and `Fn` combinations to `Esc`, `F1–F12`, `Delete`, `CapsLock`, `Home/PgUp/End/PgDn/Ins/PrtSc`, and arrow keys), and exits input mode exclusively via **`BtnG0`** (`BtnRst` keeps hardware reset).
 6. **Games >**
    - Includes **1. Snake** and **2. Sudoku**.
 7. **Settings >**
    - **1. Wi-Fi**: 2.4 GHz scan with RSSI color coding, encryption badges, hidden SSID display (`<bssid>` when unsaved, `*<ssid>` when saved), saved network management (`S`), **DHCP** and **Static IP** (with automatic fallback prompt if DHCP times out), and connection details (`I` / `D` disconnect).
    - **2. Date & Time**: Live clock display with manual date (`YYYY-MM-DD`), time (`HH:MM[:SS]`), and timezone (`UTC-12` to `UTC+14`), custom NTP server, and NTP sync.
+   - **3. Bluetooth (BLE)**: Toggle BLE HID advertising on/off on demand, inspect peer address and bond count, disconnect, clear paired bonds, or jump into BLE Keyboard input mode.
 
 ## SD Card CSV Templates (`/sd/ssh/`)
 
@@ -78,4 +81,11 @@ This project originated from [`moremas/build-with-claude`](https://github.com/mo
 
 This repository's own source code is licensed under the **Apache License, Version 2.0** — see [`LICENSE`](LICENSE).
 
-No GPL-licensed code is linked into the firmware. Third-party components remain under their respective licenses: **MIT** (`M5Cardputer`, `M5Unified`, `M5GFX`, etc.), **Public Domain / MIT-0** (`dr_mp3`, vendored in `src/third_party/`), and **LGPL-2.1-or-later** (`LibSSH-ESP32`, arduino-esp32 core). See [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) for details.
+No GPL-licensed code is linked into the firmware. Key upstream open-source components adopted in this project include:
+
+- **MIT**: [`m5stack/M5Cardputer`](https://github.com/m5stack/M5Cardputer), [`m5stack/M5Unified`](https://github.com/m5stack/M5Unified), [`m5stack/M5GFX`](https://github.com/m5stack/M5GFX), [`hathach/tinyusb`](https://github.com/hathach/tinyusb) (USB HID stack)
+- **Apache-2.0**: [`espressif/arduino-esp32`](https://github.com/espressif/arduino-esp32) (`USB`/`USBHID` & `BLE`/`BLEHIDDevice`/`BLESecurity`), [`apache/mynewt-nimble`](https://github.com/apache/mynewt-nimble) & [`h2zero/NimBLE-Arduino`](https://github.com/h2zero/NimBLE-Arduino) contributors (BLE HOGP stack)
+- **Public Domain / MIT-0**: [`mackron/dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3`, vendored in `src/third_party/dr_mp3.h`)
+- **LGPL-2.1-or-later**: [`ewpa/LibSSH-ESP32`](https://github.com/ewpa/LibSSH-ESP32), [`espressif/arduino-esp32`](https://github.com/espressif/arduino-esp32) core & `USBHIDKeyboard` (originated from [`arduino-libraries/Keyboard`](https://github.com/arduino-libraries/Keyboard))
+
+See [`THIRD-PARTY-LICENSES.md`](THIRD-PARTY-LICENSES.md) for the complete dependency, upstream source, and license details.

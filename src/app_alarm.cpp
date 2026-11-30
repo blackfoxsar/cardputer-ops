@@ -169,7 +169,7 @@ void triggerRingingModal(const std::string& label, const std::string& hm_str) {
         cv.drawString(ui::fitCols(label, 34).c_str(), cfg::SCREEN_W / 2, 64);
         cv.setTextDatum(top_left);
 
-        ui::drawHints("Enter / ESC stop", "Space snooze +5m");
+        ui::drawHints("Enter / ` stop", "Space snooze +5m");
         cv.pushSprite(0, 0);
 
         M5Cardputer.update();
@@ -177,7 +177,8 @@ void triggerRingingModal(const std::string& label, const std::string& hm_str) {
             break;
         }
         auto st = M5Cardputer.Keyboard.keysState();
-        bool is_esc = (st.fn && !st.word.empty() && (st.word[0] == '`' || st.word[0] == '~'));
+        bool is_esc = !st.word.empty() && (st.word[0] == '`' || st.word[0] == '~') &&
+                      (st.fn || (!st.ctrl && !st.opt));
         if (st.enter || is_esc) {
             break;
         }
@@ -237,7 +238,7 @@ bool editAlarmDialog(AlarmItem& item, bool is_new) {
             cv.drawString(ui::fitCols(rows[i], 36).c_str(), 10, y + 2);
         }
 
-        ui::drawHints(cursor <= 1 ? ",/ adjust  Enter toggle" : "Enter edit  T test", "ESC cancel");
+        ui::drawHints(cursor <= 1 ? ",/ adjust  Enter toggle" : "Enter edit  T test", "` cancel");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput(75);
@@ -417,7 +418,7 @@ void runAlarmApp() {
         const char* hint_l = (cursor == vol_row)
                                  ? ",/. vol±1%  Enter test"
                                  : (on_alarm ? "Spc ON/OFF En edit D del" : "Enter add alarm");
-        ui::drawHints(hint_l, "ESC / G0 back");
+        ui::drawHints(hint_l, "` / G0 back");
         cv.pushSprite(0, 0);
 
         KeyInput k = ui::pollInput(65);

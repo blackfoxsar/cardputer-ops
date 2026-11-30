@@ -27,7 +27,7 @@ void initCanvas();
 M5Canvas& canvas();
 
 void waitKeyRelease(uint32_t max_ms = 600);
-KeyInput pollInput(uint32_t repeat_ms = 220);
+KeyInput pollInput(uint32_t repeat_ms = 220, bool bare_backtick_as_esc = true);
 void applyMenuNav(KeyInput& in);
 
 std::string fitCols(const std::string& s, size_t max_chars);
