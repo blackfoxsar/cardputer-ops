@@ -21,6 +21,7 @@
 #include "config.h"
 #include "hid_keyboard.h"
 #include "ui_common.h"
+#include "usb_role.h"
 
 namespace {
 
@@ -477,7 +478,9 @@ void runKeyboardApp() {
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader("HID Keyboard");
 
-        std::string usb_status = hid_kb::isUsbConnected() ? "[Connected]" : "[Unplugged]";
+        bool host_mode = usb_role::isHostMode();
+        std::string usb_status = host_mode ? "[Host Mode]"
+                                           : (hid_kb::isUsbConnected() ? "[Connected]" : "[Unplugged]");
         std::string ble_status = "[Off]";
         if (hid_kb::isBleConnected()) ble_status = "[Connected]";
         else if (hid_kb::isBleEnabled()) ble_status = "[Adv]";
@@ -519,7 +522,12 @@ void runKeyboardApp() {
         }
 
         if (open_idx == 0) {
-            runUsbKeyboardFlow();
+            if (host_mode) {
+                ui::showToast("USB Host Mode", "USB Keyboard requires Device mode.",
+                              "Exit Serial Console to reboot.", cfg::COL_YELLOW);
+            } else {
+                runUsbKeyboardFlow();
+            }
             ui::waitKeyRelease();
         } else if (open_idx == 1) {
             runBleKeyboardFlow();

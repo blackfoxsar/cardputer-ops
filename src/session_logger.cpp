@@ -14,7 +14,8 @@ SessionLogger::~SessionLogger() {
     stop();
 }
 
-bool SessionLogger::start(const HostProfile& profile) {
+bool SessionLogger::openLogFile(const char* root_dir, const char* logs_dir,
+                                const std::string& label, const std::string& header_text) {
     stop();
     failed_ = false;
     error_.clear();
@@ -33,11 +34,10 @@ bool SessionLogger::start(const HostProfile& profile) {
     }
     sd_mounted_ = true;
 
-    if (!SD.exists(cfg::SD_DIR_SSH)) SD.mkdir(cfg::SD_DIR_SSH);
-    if (!SD.exists(cfg::SD_DIR_LOGS)) SD.mkdir(cfg::SD_DIR_LOGS);
+    if (!SD.exists(root_dir)) SD.mkdir(root_dir);
+    if (!SD.exists(logs_dir)) SD.mkdir(logs_dir);
 
-    std::string label = !profile.name.empty() ? profile.name : profile.host;
-    std::string host_dir = std::string(cfg::SD_DIR_LOGS) + "/" + log_utils::sanitizeHostDir(label);
+    std::string host_dir = std::string(logs_dir) + "/" + log_utils::sanitizeHostDir(label);
     if (!SD.exists(host_dir.c_str())) {
         SD.mkdir(host_dir.c_str());
     }
@@ -59,6 +59,17 @@ bool SessionLogger::start(const HostProfile& profile) {
     }
 
     path_ = candidate;
+    file_.write(reinterpret_cast<const uint8_t*>(header_text.data()), header_text.size());
+    file_.flush();
+
+    active_ = true;
+    dirty_ = false;
+    last_flush_ms_ = millis();
+    return true;
+}
+
+bool SessionLogger::start(const HostProfile& profile) {
+    std::string label = !profile.name.empty() ? profile.name : profile.host;
     AppSettings settings = storage::loadSettings();
     std::string hdr = "=== Cardputer Ops SSH Session ===\n"
                       "Host: " + profile.host + ":" + std::to_string(profile.port ? profile.port : 22) + "\n"
@@ -69,13 +80,22 @@ bool SessionLogger::start(const HostProfile& profile) {
                                             time_sync::timeSourceLabel() + ")")
                                          : "UNSYNCED (set in Date & Time)") + "\n"
                       "============================\n";
-    file_.write(reinterpret_cast<const uint8_t*>(hdr.data()), hdr.size());
-    file_.flush();
+    return openLogFile(cfg::SD_DIR_SSH, cfg::SD_DIR_LOGS, label, hdr);
+}
 
-    active_ = true;
-    dirty_ = false;
-    last_flush_ms_ = millis();
-    return true;
+bool SessionLogger::startSerial(const std::string& label, const std::string& device_info,
+                                const std::string& params_line) {
+    AppSettings settings = storage::loadSettings();
+    std::string hdr = "=== Cardputer Ops Serial Session ===\n"
+                      "Device: " + device_info + "\n"
+                      "Params: " + params_line + "\n"
+                      "Started: " + (time_sync::isTimeSynced()
+                                         ? (time_sync::formatDisplayTime() + " (" +
+                                            time_sync::formatTzLabel(settings.tz_offset_hours) + ", " +
+                                            time_sync::timeSourceLabel() + ")")
+                                         : "UNSYNCED (set in Date & Time)") + "\n"
+                      "============================\n";
+    return openLogFile(cfg::SD_DIR_SERIAL, cfg::SD_DIR_SERIAL_LOGS, label, hdr);
 }
 
 bool SessionLogger::writeBuffered() {

@@ -18,11 +18,14 @@ constexpr const char* PATH_KEYS_DIR    = "/keys";
 constexpr const char* PATH_SETTINGS    = "/settings.cfg";
 constexpr const char* FILE_ALARMS      = "/alarms.cfg";
 constexpr const char* FILE_TOTP        = "/totp.cfg";
+constexpr const char* FILE_SERIAL      = "/serial.cfg";
 
 // microSD import/export paths (relative to SD root)
-constexpr const char* SD_DIR_SSH        = "/ssh";
-constexpr const char* SD_DIR_KEYS       = "/ssh/keys";
-constexpr const char* SD_DIR_LOGS       = "/ssh/logs";
+constexpr const char* SD_DIR_SSH         = "/ssh";
+constexpr const char* SD_DIR_KEYS        = "/ssh/keys";
+constexpr const char* SD_DIR_LOGS        = "/ssh/logs";
+constexpr const char* SD_DIR_SERIAL      = "/serial";
+constexpr const char* SD_DIR_SERIAL_LOGS = "/serial/logs";
 constexpr const char* SD_DIR_RECORDINGS = "/recordings";
 constexpr const char* SD_DIR_MUSIC      = "/music";
 constexpr const char* SD_DIR_NOTES      = "/notes";

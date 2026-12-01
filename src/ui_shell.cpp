@@ -17,6 +17,7 @@
 #include "app_net_tools.h"
 #include "app_recorder.h"
 #include "app_sd_format.h"
+#include "app_serial.h"
 #include "app_snake.h"
 #include "app_sudoku.h"
 #include "app_time.h"
@@ -27,14 +28,14 @@
 #include "session_logger.h"
 #include "ssh_engine.h"
 #include "storage.h"
+#include "term_ui.h"
 #include "time_sync.h"
 #include "ui_common.h"
-#include "vt100_term.h"
+#include "usb_role.h"
 
 namespace {
 
 SshEngine g_ssh;
-VT100Term g_term(cfg::TERM_COLS, cfg::TERM_ROWS);
 
 // ── SSH Keys Screen ───────────────────────────────────────────────────
 
@@ -565,100 +566,6 @@ bool editHostForm(HostProfile& p, bool is_new) {
 
 // ── Active SSH Terminal Session ───────────────────────────────────────
 
-uint16_t termPaletteColor(uint8_t idx, bool bold) {
-    static constexpr uint16_t kAnsi16[16] = {
-        0x0000, 0xA800, 0x0540, 0xAA80, 0x0015, 0xA815, 0x0555, 0xEF7D,
-        0x52AA, 0xF800, 0x07E0, 0xFFE0, 0x54DF, 0xF81F, 0x07FF, 0xFFFF,
-    };
-    uint8_t c = idx & 0x0F;
-    if (bold && c < 8) c += 8;
-    return kAnsi16[c];
-}
-
-void drawCompactWifiIcon(M5Canvas& cv, int x, bool connected) {
-    int cx = x + 5;
-    int cy = 11;
-    uint16_t col = connected ? cfg::COL_GREEN : cfg::COL_GRAY;
-    cv.fillCircle(cx, cy, 1, col);
-    cv.fillArc(cx, cy, 3, 2, 225.0f, 315.0f, col);
-    cv.fillArc(cx, cy, 6, 5, 225.0f, 315.0f, col);
-    cv.fillArc(cx, cy, 8, 7, 225.0f, 315.0f, col);
-    if (!connected) {
-        cv.drawLine(x, 2, x + 10, 12, cfg::COL_RED);
-    }
-}
-
-void renderTerminal(const HostProfile& profile, const char* log_tag = nullptr,
-                    uint16_t log_col = cfg::COL_GREEN) {
-    auto& cv = ui::canvas();
-    cv.fillRect(0, 0, cfg::SCREEN_W, cfg::TERM_BAR_H, cfg::COL_DARK);
-    cv.fillRect(0, cfg::TERM_BAR_H - 1, cfg::SCREEN_W, 1, cfg::COL_ORANGE);
-    cv.setTextSize(1);
-
-    int pct = ui::readBatteryPct();
-    std::string bat = ui::batteryText(pct);
-    int bat_px = static_cast<int>(bat.size()) * 6;
-
-    cv.setTextDatum(top_right);
-    cv.setTextColor(ui::batteryColor(pct), cfg::COL_DARK);
-    cv.drawString(bat.c_str(), cfg::SCREEN_W - 4, 3);
-
-    int icon_x = cfg::SCREEN_W - 4 - bat_px - 15;
-    drawCompactWifiIcon(cv, icon_x, WiFi.status() == WL_CONNECTED);
-
-    std::string clk = time_sync::formatClockHm();
-    int clk_x = icon_x - 4;
-    cv.setTextColor(time_sync::isTimeSynced() ? cfg::COL_CREAM : cfg::COL_GRAY, cfg::COL_DARK);
-    cv.drawString(clk.c_str(), clk_x, 3);
-
-    int right_edge = clk_x - static_cast<int>(clk.size()) * 6 - 4;
-    int sb_off = g_term.viewOffset();
-    if (sb_off > 0) {
-        std::string sb_tag = "[-" + std::to_string(sb_off) + "]";
-        cv.setTextColor(cfg::COL_YELLOW, cfg::COL_DARK);
-        cv.drawString(sb_tag.c_str(), right_edge, 3);
-        right_edge -= static_cast<int>(sb_tag.size()) * 6 + 4;
-    }
-    if (log_tag && *log_tag) {
-        cv.setTextColor(log_col, cfg::COL_DARK);
-        cv.drawString(log_tag, right_edge, 3);
-        right_edge -= static_cast<int>(std::strlen(log_tag)) * 6 + 4;
-    }
-
-    cv.setTextDatum(top_left);
-    size_t max_hdr_cols = static_cast<size_t>(std::max(6, (right_edge - 6) / 6));
-    std::string hdr = profile.displayLabel() + (profile.legacy ? "[L]" : "");
-    cv.setTextColor(cfg::COL_ORANGE, cfg::COL_DARK);
-    cv.drawString(ui::fitCols(hdr, max_hdr_cols).c_str(), 4, 3);
-
-    bool show_cur = (sb_off == 0) && g_term.cursorVisible();
-    for (int r = 0; r < g_term.rows(); ++r) {
-        int y = cfg::TERM_BAR_H + r * 8;
-        for (int c = 0; c < g_term.cols(); ++c) {
-            const auto& cell = g_term.viewCell(r, c);
-            bool is_cur = show_cur && (r == g_term.cursorRow() && c == g_term.cursorCol());
-            uint16_t fg = termPaletteColor(cell.fg, cell.bold());
-            uint16_t bg = termPaletteColor(cell.bg, false);
-            if (cell.inverse() || is_cur) {
-                std::swap(fg, bg);
-                if (is_cur && fg == bg) {
-                    bg = cfg::COL_ORANGE;
-                    fg = cfg::COL_BG;
-                }
-            }
-            int x = c * 6;
-            cv.fillRect(x, y, 6, 8, bg);
-            if (cell.ch != ' ') {
-                cv.setTextColor(fg, bg);
-                char buf[2] = {cell.ch, 0};
-                cv.drawString(buf, x, y);
-            }
-        }
-    }
-    g_term.clearDirty();
-    cv.pushSprite(0, 0);
-}
-
 int runSessionOverlay() {
     auto& cv = ui::canvas();
     const char* items[] = {"Resume Terminal", "Send Ctrl-C (^C)", "Send ESC", "Disconnect"};
@@ -702,7 +609,7 @@ void runSshSession(const HostProfile& profile) {
     }
 
     ui::waitKeyRelease();
-    g_term.reset();
+    term_ui::term().reset();
     if (!g_ssh.startConnect(profile)) {
         ui::showToast("SSH Error", g_ssh.errorText(), "", cfg::COL_RED);
         return;
@@ -805,7 +712,7 @@ void runSshSession(const HostProfile& profile) {
         }
         size_t rn = g_ssh.readRx(rx_buf, sizeof(rx_buf));
         if (rn > 0) {
-            g_term.feed(reinterpret_cast<const char*>(rx_buf), rn);
+            term_ui::term().feed(reinterpret_cast<const char*>(rx_buf), rn);
             if (logger.active()) {
                 logger.appendRaw(rx_buf, rn);
             }
@@ -817,11 +724,11 @@ void runSshSession(const HostProfile& profile) {
         if (k.btn_g0) {
             int action = runSessionOverlay();
             if (action == 1) {
-                g_term.resetScrollView();
+                term_ui::term().resetScrollView();
                 const uint8_t ctrl_c = 0x03;
                 g_ssh.writeTx(&ctrl_c, 1);
             } else if (action == 2) {
-                g_term.resetScrollView();
+                term_ui::term().resetScrollView();
                 const uint8_t esc = 0x1B;
                 g_ssh.writeTx(&esc, 1);
             } else if (action == 3) {
@@ -837,38 +744,18 @@ void runSshSession(const HostProfile& profile) {
         } else if (k.opt) {
             // Opt key is reserved for local terminal scrollback paging (never transmitted over SSH).
             if (k.ch == ';' || k.ch == ':' || k.up) {
-                g_term.scrollViewUp(7);
+                term_ui::term().scrollViewUp(7);
                 need_redraw = true;
             } else if (k.ch == '.' || k.ch == '>' || k.down) {
-                g_term.scrollViewDown(7);
+                term_ui::term().scrollViewDown(7);
                 need_redraw = true;
             }
         } else {
             uint8_t seq[4];
-            size_t slen = 0;
-            if (k.up) { seq[0] = 0x1B; seq[1] = '['; seq[2] = 'A'; slen = 3; }
-            else if (k.down) { seq[0] = 0x1B; seq[1] = '['; seq[2] = 'B'; slen = 3; }
-            else if (k.right) { seq[0] = 0x1B; seq[1] = '['; seq[2] = 'C'; slen = 3; }
-            else if (k.left) { seq[0] = 0x1B; seq[1] = '['; seq[2] = 'D'; slen = 3; }
-            else if (k.enter) { seq[0] = '\r'; slen = 1; }
-            else if (k.del) { seq[0] = 0x7F; slen = 1; }
-            else if (k.tab) { seq[0] = '\t'; slen = 1; }
-            else if (k.esc) { seq[0] = 0x1B; slen = 1; }
-            else if (k.ctrl && k.ch != 0) {
-                char lc = static_cast<char>(std::tolower(static_cast<unsigned char>(k.ch)));
-                if (lc >= 'a' && lc <= 'z') {
-                    seq[0] = static_cast<uint8_t>(lc - 'a' + 1);
-                    slen = 1;
-                } else if (lc == '[') { seq[0] = 0x1B; slen = 1; }
-                else if (lc == '\\') { seq[0] = 0x1C; slen = 1; }
-                else if (lc == ']') { seq[0] = 0x1D; slen = 1; }
-            } else if (k.ch != 0) {
-                seq[0] = static_cast<uint8_t>(k.ch);
-                slen = 1;
-            }
+            size_t slen = term_ui::encodeKey(k, seq, 0, true);
             if (slen > 0) {
-                if (g_term.viewOffset() > 0) {
-                    g_term.resetScrollView();
+                if (term_ui::term().viewOffset() > 0) {
+                    term_ui::term().resetScrollView();
                     need_redraw = true;
                 }
                 g_ssh.writeTx(seq, slen);
@@ -878,7 +765,8 @@ void runSshSession(const HostProfile& profile) {
         if (need_redraw) {
             const char* log_tag = logger.active() ? "LOG" : ((want_log && logger.failed()) ? "NOSD" : nullptr);
             uint16_t log_col = logger.active() ? cfg::COL_GREEN : cfg::COL_RED;
-            renderTerminal(profile, log_tag, log_col);
+            std::string hdr = profile.displayLabel() + (profile.legacy ? "[L]" : "");
+            term_ui::render(hdr, nullptr, cfg::COL_GREEN, log_tag, log_col);
         }
         delay(12);
     }
@@ -1353,10 +1241,21 @@ void UiShell::begin() {
 }
 
 void UiShell::tick() {
+    if (usb_role::isHostMode()) {
+        runSerialConsoleApp();
+        auto& cv = ui::canvas();
+        cv.fillScreen(cfg::COL_BG);
+        ui::drawHeader("Rebooting...");
+        cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+        cv.drawString("Switching to USB Device mode", 10, 48);
+        cv.pushSprite(0, 0);
+        usb_role::rebootToRole(usb_role::Role::DEVICE);
+    }
+
     app_alarm::checkBackground();
 
     static int cursor = 0;
-    constexpr int kMenuItems = 7;
+    constexpr int kMenuItems = 8;
     const char* items[kMenuItems] = {
         "1.SSH Client",
         "2.Net Tools >",
@@ -1365,6 +1264,7 @@ void UiShell::tick() {
         "5.Tools >",
         "6.Games >",
         "7.Settings >",
+        "8.USB Serial",
     };
 
     auto& cv = ui::canvas();
@@ -1387,7 +1287,7 @@ void UiShell::tick() {
         }
         cv.drawString(items[i], x + 6, y + 5);
     }
-    ui::drawHints(";.,/ move  Enter open", "1-7 shortcut");
+    ui::drawHints(";.,/ move  Enter open", "1-8 shortcut");
     cv.pushSprite(0, 0);
 
     KeyInput k = ui::pollInput();
@@ -1395,18 +1295,16 @@ void UiShell::tick() {
 
     int open_idx = -1;
     if (k.up) {
-        if (cursor >= 2) cursor -= 2;
-        else cursor = (cursor == 0) ? 6 : 5;
+        cursor = (cursor + kMenuItems - 2) % kMenuItems;
     } else if (k.down) {
-        if (cursor + 2 < kMenuItems) cursor += 2;
-        else cursor = (cursor % 2 == 0) ? 0 : 1;
+        cursor = (cursor + 2) % kMenuItems;
     } else if (k.left || k.right) {
         int col = cursor % 2;
         if (k.left && col == 1) --cursor;
         else if (k.right && col == 0 && cursor + 1 < kMenuItems) ++cursor;
     } else if (k.enter) {
         open_idx = cursor;
-    } else if (k.ch >= '1' && k.ch <= '7') {
+    } else if (k.ch >= '1' && k.ch <= '8') {
         cursor = k.ch - '1';
         open_idx = cursor;
     }
@@ -1431,6 +1329,20 @@ void UiShell::tick() {
         ui::waitKeyRelease();
     } else if (open_idx == 6) {
         runSettingsFolderApp();
+        ui::waitKeyRelease();
+    } else if (open_idx == 7) {
+        if (ui::promptConfirm("Enter USB Host Mode?",
+                              "Reboot for USB Serial Console",
+                              "USB Keyboard pauses in Host mode",
+                              "Ext 5V hub/VBUS may be needed")) {
+            auto& rcv = ui::canvas();
+            rcv.fillScreen(cfg::COL_BG);
+            ui::drawHeader("Rebooting...");
+            rcv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+            rcv.drawString("Switching to USB Host mode", 10, 48);
+            rcv.pushSprite(0, 0);
+            usb_role::rebootToRole(usb_role::Role::HOST);
+        }
         ui::waitKeyRelease();
     }
 

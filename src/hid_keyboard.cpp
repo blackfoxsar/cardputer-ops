@@ -24,6 +24,7 @@
 #include <BLESecurity.h>
 #include <BLEServer.h>
 #include <USB.h>
+#include <USBCDC.h>
 #include <USBHIDKeyboard.h>
 #include <host/ble_store.h>
 
@@ -31,8 +32,9 @@
 
 namespace {
 
-// 必须在 app_main() 调用 USB.begin() 之前通过静态全局构造向 TinyUSB 注册 HID 接口
-USBHIDKeyboard g_usb_kbd;
+// 仅在 Device 模式下按需构造并向 TinyUSB 注册复合 CDC+HID 接口，避免 Host 模式启动时占用 USB-OTG
+USBCDC* g_usb_cdc = nullptr;
+USBHIDKeyboard* g_usb_kbd = nullptr;
 
 volatile bool g_usb_mounted = false;
 volatile bool g_usb_suspended = false;
@@ -195,14 +197,24 @@ void initUsb() {
     if (initialized) return;
     initialized = true;
 
+    if (!g_usb_kbd) {
+        g_usb_kbd = new USBHIDKeyboard();
+    }
+    if (!g_usb_cdc) {
+        g_usb_cdc = new USBCDC(0);
+    }
+
     USB.onEvent(usbEventCallback);
-    g_usb_kbd.onEvent(usbHidLedCallback);
-    g_usb_kbd.begin();
+    g_usb_kbd->onEvent(usbHidLedCallback);
+    g_usb_cdc->begin(115200);
+    g_usb_kbd->begin();
+    USB.begin();
     g_usb_mounted = static_cast<bool>(USB);
     g_usb_suspended = false;
 }
 
 bool isUsbConnected() {
+    if (!g_usb_kbd) return false;
     return (g_usb_mounted || static_cast<bool>(USB)) && !g_usb_suspended;
 }
 
@@ -365,12 +377,12 @@ bool isConnected(Transport mode) {
 
 bool sendReport(Transport mode, const HidKeyReport& report) {
     if (mode == Transport::USB) {
-        if (!isUsbConnected()) return false;
+        if (!g_usb_kbd || !isUsbConnected()) return false;
         KeyReport kr = {};
         kr.modifiers = report.modifiers;
         kr.reserved = report.reserved;
         std::memcpy(kr.keys, report.keys, sizeof(kr.keys));
-        g_usb_kbd.sendReport(&kr);
+        g_usb_kbd->sendReport(&kr);
         return true;
     }
 

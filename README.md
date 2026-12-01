@@ -4,7 +4,7 @@ Native C++ all-in-one firmware for the **M5Stack Cardputer-Adv** (ESP32-S3, TCA8
 
 ## Built-in Apps
 
-The launcher uses a two-column grid (`1-7` hotkeys or `; . , /` navigation + `Enter`), with a persistent top-right status bar across every screen showing current time (`HH:mm`), Wi-Fi status icon, and battery percentage (`GPIO10`), plus the current date (`yyyy-MM-dd`) on the home screen. Most screens exit/go back directly via `` ` `` (as well as `Fn+\`` or `BtnG0`), while SSH terminal, Text Editor, text input prompts, and Sudoku gameplay retain `Fn+\`` / `BtnG0`.
+The launcher uses a two-column grid (`1-8` hotkeys or `; . , /` navigation + `Enter`), with a persistent top-right status bar across every screen showing current time (`HH:mm`), Wi-Fi status icon, and battery percentage (`GPIO10`), plus the current date (`yyyy-MM-dd`) on the home screen. Most screens exit/go back directly via `` ` `` (as well as `Fn+\`` or `BtnG0`), while SSH terminal, USB Serial terminal, Text Editor, text input prompts, and Sudoku gameplay retain `Fn+\`` / `BtnG0`.
 
 1. **SSH Client**
    - **Quick-connect host list**: Stores host profiles (Host, User, Password, Port, Key file, Legacy flag, Alias), showing `[L]`/`[K]`/`[P]` badges and `Enter:Go N:New E:Edit D:Del` hints.
@@ -36,6 +36,12 @@ The launcher uses a two-column grid (`1-7` hotkeys or `; . , /` navigation + `En
    - **1. Wi-Fi**: 2.4 GHz scan with RSSI color coding, encryption badges, hidden SSID display (`<bssid>` when unsaved, `*<ssid>` when saved), saved network management (`S`), **DHCP** and **Static IP** (with automatic fallback prompt if DHCP times out), and connection details (`I` / `D` disconnect).
    - **2. Date & Time**: Live clock display with manual date (`YYYY-MM-DD`), time (`HH:MM[:SS]`), and timezone (`UTC-12` to `UTC+14`), custom NTP server, and NTP sync.
    - **3. Bluetooth (BLE)**: Toggle BLE HID advertising on/off on demand, inspect peer address and bond count, disconnect, clear paired bonds, or jump into BLE Keyboard input mode.
+8. **USB Serial Console**
+   - **Boot-time USB role switching**: Selecting `8.USB Serial` stores an NVS boot flag and reboots into USB Host mode (disabling TinyUSB Device CDC/HID for that boot); exiting Serial Console (`\`` or `BtnG0`) confirms and reboots back to normal Device mode (restoring USB Wired Keyboard and 1200 bps upload auto-reset).
+   - **Supported USB-to-serial adapters**: Built on `arduino-esp32` `USBHost` / `USBHostSerial` (TinyUSB Host) with **CDC-ACM**, **FTDI**, **CP210x**, and **CH34x** support (plus up to 2-level USB hubs). Unsupported chips (such as **PL2303**) are detected and reported by `VID:PID`.
+   - **Hardware / 5V VBUS power note**: The Cardputer-Adv USB-C port does not source 5 V out onto VBUS. Bus-powered USB-to-RS232/TTL adapters require an **externally powered USB hub** or a **5 V OTG Y-splitter power cable** (self-powered target USB console ports can work directly).
+   - **Serial profiles (`/serial.cfg`)**: Create, edit, select, and delete profiles (baud rate `300–3000000`, `5–8` data bits, `N/E/O` parity, `1/2` stop bits, `CR`/`CRLF`/`LF` TX newline, and local echo), pre-seeded with `Generic 9600 8N1` and `Generic 115200 8N1`.
+   - **Terminal & Break**: Reuses the VT100 terminal (`Opt+;` / `Opt+.` 120-line local scrollback, `Ctrl+A..Z`), supports sending a **Break** signal via `Fn+B` or the `Fn+\`` / `BtnG0` overlay (native `SEND_BREAK` on CDC-ACM/FTDI/CP210x; 300 bps `0x00` pulse fallback on CH34x), handles hot-unplug without auto-reconnecting, and optionally saves ANSI-stripped logs to `/sd/serial/logs/<profile>/yyyyMMdd_HHmmss.log` (off by default).
 
 ## SD Card CSV Templates (`/sd/ssh/`)
 
@@ -83,8 +89,8 @@ This repository's own source code is licensed under the **Apache License, Versio
 
 No GPL-licensed code is linked into the firmware. Key upstream open-source components adopted in this project include:
 
-- **MIT**: [`m5stack/M5Cardputer`](https://github.com/m5stack/M5Cardputer), [`m5stack/M5Unified`](https://github.com/m5stack/M5Unified), [`m5stack/M5GFX`](https://github.com/m5stack/M5GFX), [`hathach/tinyusb`](https://github.com/hathach/tinyusb) (USB HID stack)
-- **Apache-2.0**: [`espressif/arduino-esp32`](https://github.com/espressif/arduino-esp32) (`USB`/`USBHID` & `BLE`/`BLEHIDDevice`/`BLESecurity`), [`apache/mynewt-nimble`](https://github.com/apache/mynewt-nimble) & [`h2zero/NimBLE-Arduino`](https://github.com/h2zero/NimBLE-Arduino) contributors (BLE HOGP stack)
+- **MIT**: [`m5stack/M5Cardputer`](https://github.com/m5stack/M5Cardputer), [`m5stack/M5Unified`](https://github.com/m5stack/M5Unified), [`m5stack/M5GFX`](https://github.com/m5stack/M5GFX), [`hathach/tinyusb`](https://github.com/hathach/tinyusb) (USB Device HID & Host CDC/Serial stack)
+- **Apache-2.0**: [`espressif/arduino-esp32`](https://github.com/espressif/arduino-esp32) (`USB`/`USBCDC`/`USBHID`, `USBHost`/`USBHostSerial`, `Preferences`, & `BLE`/`BLEHIDDevice`/`BLESecurity`), [`apache/mynewt-nimble`](https://github.com/apache/mynewt-nimble) & [`h2zero/NimBLE-Arduino`](https://github.com/h2zero/NimBLE-Arduino) contributors (BLE HOGP stack)
 - **Public Domain / MIT-0**: [`mackron/dr_libs`](https://github.com/mackron/dr_libs) (`dr_mp3`, vendored in `src/third_party/dr_mp3.h`)
 - **LGPL-2.1-or-later**: [`ewpa/LibSSH-ESP32`](https://github.com/ewpa/LibSSH-ESP32), [`espressif/arduino-esp32`](https://github.com/espressif/arduino-esp32) core & `USBHIDKeyboard` (originated from [`arduino-libraries/Keyboard`](https://github.com/arduino-libraries/Keyboard))
 

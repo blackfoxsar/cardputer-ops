@@ -16,6 +16,7 @@ public:
     SessionLogger& operator=(const SessionLogger&) = delete;
 
     bool start(const HostProfile& profile);
+    bool startSerial(const std::string& label, const std::string& device_info, const std::string& params_line);
     void appendRaw(const uint8_t* data, size_t len);
     void pollFlush();
     void stop();
@@ -26,6 +27,8 @@ public:
     const std::string& error() const { return error_; }
 
 private:
+    bool openLogFile(const char* root_dir, const char* logs_dir,
+                     const std::string& label, const std::string& header_text);
     bool writeBuffered();
 
     bool sd_mounted_ = false;
