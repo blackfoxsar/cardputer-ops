@@ -138,7 +138,7 @@ bool createDefaultSdLayout() {
         "\n"
         "- `/ssh/`\n"
         "  Root folder for SSH Client CSV imports/exports:\n"
-        "  - `/ssh/hosts.csv`  : `host,user,password,port,key_file,legacy,name`\n"
+        "  - `/ssh/hosts.csv`  : `host,user,password,port,key_file,legacy,name,legacy_algos`\n"
         "  - `/ssh/wifi.csv`   : `ssid,password` (or extended 9-col format)\n"
         "- `/ssh/keys/`\n"
         "  SSH private keys and `.pub` public keys for import/export.\n"

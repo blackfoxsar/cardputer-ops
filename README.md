@@ -9,9 +9,9 @@ The launcher uses a two-column grid (`1-8` hotkeys or `; . , /` navigation + `En
 1. **SSH Client**
    - **Quick-connect host list**: Stores host profiles (Host, User, Password, Port, Key file, Legacy flag, Alias), showing `[L]`/`[K]`/`[P]` badges and `Enter:Go N:New E:Edit D:Del` hints.
    - **Terminal scrollback paging**: Keeps 120 lines of history; press `Opt+;` / `Opt+.` to page up/down locally without transmitting `Opt` sequences to the remote host.
-   - **Legacy SSH compatibility toggle**: Configurable per host or as a global default in `SSH Settings` to allow `ssh-rsa`, `diffie-hellman-group14-sha1`, `diffie-hellman-group1-sha1`, `aes128/192/256-cbc`, and `hmac-sha1`.
+   - **Strict Modern SSH & per-protocol Legacy compatibility**: Modern mode enforces NSA-aligned minimums (`RSA >= 3072` via `rsa-sha2-512`/`rsa-sha2-256`, `ECDSA P-384`/`P-521`, `Ed25519`, `curve25519-sha256`, `ecdh-sha2-nistp384/521`, `dh-group16/18-sha512`, `aes256/128-gcm`, `aes*-ctr`, and `hmac-sha2-*-etm`). Enabling `Legacy SSH` on a host reveals a `Legacy Algos` checklist to opt in only to required legacy protocols (`rsa-2048`, `rsa-1024`, `ssh-rsa`, `p256`, `dh14-sha256`, `dhgex-sha256`, `dh14-sha1`, `dhgex-sha1`, `dh1-sha1`, `hmac-sha2`, `hmac-sha1`, `aes-cbc`, `3des-cbc`).
    - **SD terminal session logging**: When `SD Session Log` is enabled, ANSI escape sequences are stripped and sessions are written to `/ssh/logs/<host-or-ip>/yyyyMMdd_HHmmss.log` on microSD.
-   - **Key-based authentication**: Generate **Ed25519**, **ECDSA P-256**, or **RSA-2048** key pairs on-device (saved to internal LittleFS `/keys/`). Press `E` on a key to export it (private+`.pub` or `.pub` only) to `/sd/ssh/keys/`, or press `I` in the key list to import individual or all keys from `/sd/ssh/keys/`.
+   - **Key-based authentication**: Generate **Ed25519**, **ECDSA P-384**, **RSA-3072**, **RSA-4096**, or legacy **ECDSA P-256** / **RSA-2048** key pairs on-device (saved to internal LittleFS `/keys/`), with algorithm tags shown right-aligned in the key list. Press `E` on a key to export it (private+`.pub` or `.pub` only) to `/sd/ssh/keys/`, or press `I` in the key list to import individual or all keys from `/sd/ssh/keys/`.
    - **Bidirectional LittleFS <-> SD CSV sync**: Import or export `hosts.csv`, `wifi.csv`, and `keys/*` via `/sd/ssh/`.
    - **Password visibility toggle**: Press `Tab` in any password or passphrase field to toggle plain-text display vs. masked asterisks.
 2. **Net Tools >**
@@ -49,11 +49,11 @@ Reference templates are provided in [`sd_template/ssh/`](sd_template/ssh/):
 
 - **`/sd/ssh/hosts.csv`**:
   ```csv
-  host,user,password,port,key_file,legacy,name
-  192.168.1.10,ubuntu,,22,id_ed25519,0,Home Linux
-  192.168.1.254,admin,secret123,22,,1,Legacy Switch
+  host,user,password,port,key_file,legacy,name,legacy_algos
+  192.168.1.10,ubuntu,,22,id_ed25519,0,Home Linux,
+  192.168.1.254,admin,secret123,22,,1,Legacy Switch,rsa-2048;ssh-rsa;dh14-sha1;aes-cbc;hmac-sha1
   ```
-  Minimal 3-column rows (`host,user,password`) are also accepted (`port=22`, `legacy=0`).
+  Minimal 3-column rows (`host,user,password`) are also accepted (`port=22`, `legacy=0`), and 7-column rows with `legacy=1` migrate cleanly to legacy compatibility defaults.
 - **`/sd/ssh/wifi.csv`**:
   ```csv
   ssid,password

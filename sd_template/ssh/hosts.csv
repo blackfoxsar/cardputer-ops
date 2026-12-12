@@ -1,10 +1,13 @@
 # Cardputer-Adv SSH Hosts CSV (/sd/ssh/hosts.csv)
-# Columns: host,user,password,port,key_file,legacy,name
+# Columns: host,user,password,port,key_file,legacy,name,legacy_algos
 # Minimal 3-column format is also accepted: host,user,password
 # - port: default 22
 # - key_file: filename inside /sd/ssh/keys/ (or LittleFS /keys/)
-# - legacy: 1 = allow ssh-rsa / group14-sha1 / group1-sha1 / aes128-cbc / hmac-sha1
+# - legacy: 1 = enable per-protocol legacy allowances defined in legacy_algos
 # - name: optional display alias in menu
-192.168.1.10,ubuntu,,22,id_ed25519,0,Home Linux
-192.168.1.254,admin,secret123,22,,1,Legacy Switch
+# - legacy_algos: semicolon-separated tokens (or omitted for legacy=1 compat defaults):
+#     rsa-2048;rsa-1024;ssh-rsa;p256;dh14-sha256;dhgex-sha256;
+#     dh14-sha1;dhgex-sha1;dh1-sha1;hmac-sha2;hmac-sha1;aes-cbc;3des-cbc
+192.168.1.10,ubuntu,,22,id_ed25519,0,Home Linux,
+192.168.1.254,admin,secret123,22,,1,Legacy Switch,rsa-2048;ssh-rsa;dh14-sha1;aes-cbc;hmac-sha1
 10.0.0.5,root,toor

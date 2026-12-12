@@ -180,21 +180,35 @@ std::vector<HostProfile> parseHostsCsv(const std::string& content) {
         if (cols.size() > 4) p.key_file = trimWhitespace(cols[4]);
         if (cols.size() > 5) p.legacy = parseBoolFlag(cols[5]);
         if (cols.size() > 6) p.name = trimWhitespace(cols[6]);
+        if (p.legacy) {
+            if (cols.size() > 7 && !trimWhitespace(cols[7]).empty()) {
+                p.legacy_algos = ssh_legacy::parseMask(cols[7]);
+            } else {
+                p.legacy_algos = ssh_legacy::COMPAT_DEFAULT_MASK;
+            }
+        } else {
+            p.legacy_algos = 0;
+        }
         hosts.push_back(p);
     }
     return hosts;
 }
 
 std::string serializeHostsCsv(const std::vector<HostProfile>& hosts) {
-    std::string out = "host,user,password,port,key_file,legacy,name\n";
+    std::string out = "host,user,password,port,key_file,legacy,name,legacy_algos\n";
     for (const auto& h : hosts) {
+        std::string legacy_spec;
+        if (h.legacy) {
+            legacy_spec = h.legacy_algos ? ssh_legacy::formatMask(h.legacy_algos) : "none";
+        }
         out += escapeCsvField(h.host) + "," +
                escapeCsvField(h.user) + "," +
                escapeCsvField(h.password) + "," +
                std::to_string(h.port ? h.port : 22) + "," +
                escapeCsvField(h.key_file) + "," +
                (h.legacy ? "1" : "0") + "," +
-               escapeCsvField(h.name) + "\n";
+               escapeCsvField(h.name) + "," +
+               escapeCsvField(legacy_spec) + "\n";
     }
     return out;
 }

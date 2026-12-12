@@ -4,6 +4,8 @@
 #include <string>
 #include <vector>
 
+#include "ssh_policy.h"
+
 struct HostProfile {
     std::string host;
     std::string user;
@@ -12,6 +14,7 @@ struct HostProfile {
     std::string key_file;
     bool legacy = false;
     std::string name;
+    uint32_t legacy_algos = 0;
 
     std::string displayLabel() const;
 };

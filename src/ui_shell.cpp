@@ -27,6 +27,7 @@
 #include "csv_codec.h"
 #include "session_logger.h"
 #include "ssh_engine.h"
+#include "ssh_policy.h"
 #include "storage.h"
 #include "term_ui.h"
 #include "time_sync.h"
@@ -39,26 +40,102 @@ SshEngine g_ssh;
 
 // ── SSH Keys Screen ───────────────────────────────────────────────────
 
+struct KeyGenMenuOption {
+    const char* menu_label;
+    SshKeyKind kind;
+    const char* default_name;
+    const char* eta_hint;
+    bool is_legacy;
+};
+
+struct KeyGenProgressCtx {
+    std::string name;
+    const char* eta_hint;
+};
+
+void drawKeyGenProgress(uint32_t elapsed_sec, void* user_ctx) {
+    auto* pctx = static_cast<KeyGenProgressCtx*>(user_ctx);
+    auto& cv = ui::canvas();
+    cv.fillScreen(cfg::COL_BG);
+    ui::drawHeader("Generating Key...");
+    cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+    cv.drawString(ui::fitCols(pctx->name, 36).c_str(), 12, 40);
+    cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
+    cv.drawString(pctx->eta_hint, 12, 58);
+    cv.setTextColor(cfg::COL_CYAN, cfg::COL_BG);
+    std::string el = "Elapsed: " + std::to_string(elapsed_sec) + "s";
+    cv.drawString(el.c_str(), 12, 78);
+    ui::drawHints("Working...");
+    cv.pushSprite(0, 0);
+}
+
+struct KeyDisplayEntry {
+    std::string name;
+    std::string algo_label;
+    bool is_legacy = false;
+};
+
+std::vector<KeyDisplayEntry> loadKeyDisplayEntries() {
+    auto names = storage::listKeys(false);
+    std::vector<KeyDisplayEntry> out;
+    out.reserve(names.size());
+    for (const auto& name : names) {
+        auto info = SshEngine::inspectStoredKey(name);
+        out.push_back(KeyDisplayEntry{name, info.label, info.is_legacy});
+    }
+    return out;
+}
+
+void drawKeyListRow(M5Canvas& cv, int y, bool sel, const KeyDisplayEntry& entry) {
+    if (sel) {
+        cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
+        cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
+    } else {
+        cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+    }
+
+    size_t label_len = entry.algo_label.size();
+    size_t max_name = (label_len + 2 < 36) ? (36 - label_len - 1) : 12;
+    cv.drawString(ui::fitCols(entry.name, max_name).c_str(), 8, y + 2);
+
+    if (!sel) {
+        uint16_t tag_col = entry.is_legacy ? cfg::COL_YELLOW : cfg::COL_CYAN;
+        cv.setTextColor(tag_col, cfg::COL_BG);
+    }
+    cv.setTextDatum(top_right);
+    cv.drawString(entry.algo_label.c_str(), 232, y + 2);
+    cv.setTextDatum(top_left);
+}
+
 void runKeyGenDialog() {
-    const char* types[] = {"Ed25519 (recommended)", "ECDSA P-256", "RSA 2048 (legacy compat)"};
-    SshKeyKind kinds[] = {SshKeyKind::ED25519, SshKeyKind::ECDSA_P256, SshKeyKind::RSA_2048};
-    const char* def_names[] = {"id_ed25519", "id_ecdsa", "id_rsa"};
+    static const KeyGenMenuOption kOpts[] = {
+        {"Ed25519 (recommended)", SshKeyKind::ED25519,    "id_ed25519",  "Fast (<1s)",              false},
+        {"ECDSA P-384 (NSA)",     SshKeyKind::ECDSA_P384, "id_ecdsa384", "Fast (<1s)",              false},
+        {"RSA 3072 (rsa-sha2)",   SshKeyKind::RSA_3072,   "id_rsa3072",  "RSA-3072: ~10-40s",       false},
+        {"RSA 4096 (rsa-sha2)",   SshKeyKind::RSA_4096,   "id_rsa4096",  "RSA-4096: ~30-120s",      false},
+        {"ECDSA P-256 [Legacy]",  SshKeyKind::ECDSA_P256, "id_ecdsa256", "Fast (<1s) [Legacy]",     true},
+        {"RSA 2048 [Legacy]",     SshKeyKind::RSA_2048,   "id_rsa2048",  "RSA-2048: 5-15s [Legacy]", true},
+    };
+    constexpr int kCount = static_cast<int>(sizeof(kOpts) / sizeof(kOpts[0]));
+    constexpr int kMaxVis = 5;
     int sel = 0;
+    int scroll = 0;
     ui::waitKeyRelease();
 
     while (true) {
         auto& cv = ui::canvas();
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader("Generate SSH Key");
-        for (int i = 0; i < 3; ++i) {
-            int y = 32 + i * 22;
-            if (i == sel) {
-                cv.fillRect(6, y - 2, 228, 18, cfg::COL_ORANGE);
+        for (int i = 0; i < kMaxVis && (scroll + i) < kCount; ++i) {
+            int idx = scroll + i;
+            int y = 26 + i * 18;
+            if (idx == sel) {
+                cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
                 cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
             } else {
-                cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+                cv.setTextColor(kOpts[idx].is_legacy ? cfg::COL_YELLOW : cfg::COL_CREAM, cfg::COL_BG);
             }
-            cv.drawString(types[i], 12, y + 2);
+            cv.drawString(ui::fitCols(kOpts[idx].menu_label, 36).c_str(), 8, y + 2);
         }
         ui::drawHints("Enter choose", "` / G0 cancel");
         cv.pushSprite(0, 0);
@@ -69,23 +146,24 @@ void runKeyGenDialog() {
             ui::waitKeyRelease();
             return;
         }
-        if (k.up) sel = (sel + 2) % 3;
-        if (k.down) sel = (sel + 1) % 3;
-        if (k.enter) {
-            std::string name = def_names[sel];
+        if (k.up) {
+            sel = (sel - 1 + kCount) % kCount;
+            if (sel < scroll) scroll = sel;
+            if (sel >= scroll + kMaxVis) scroll = std::max(0, kCount - kMaxVis);
+        } else if (k.down) {
+            sel = (sel + 1) % kCount;
+            if (sel >= scroll + kMaxVis) scroll = sel - kMaxVis + 1;
+            if (sel < scroll) scroll = 0;
+        } else if (k.enter) {
+            std::string name = kOpts[sel].default_name;
             if (!ui::promptText("Key Filename", "Saved in /keys/<name>", name, false, 32) || name.empty()) {
                 return;
             }
-            cv.fillScreen(cfg::COL_BG);
-            ui::drawHeader("Generating Key...");
-            cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
-            cv.drawString(name.c_str(), 12, 46);
-            cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
-            cv.drawString("RSA-2048 can take 5-15s", 12, 66);
-            ui::drawHints("Working...");
-            cv.pushSprite(0, 0);
+            KeyGenProgressCtx pctx{name, kOpts[sel].eta_hint};
+            drawKeyGenProgress(0, &pctx);
 
-            KeyGenResult res = SshEngine::generateKeyPair(kinds[sel], name);
+            KeyGenResult res = SshEngine::generateKeyPair(
+                kOpts[sel].kind, name, drawKeyGenProgress, &pctx);
             if (res.ok) {
                 ui::showToast("Key Generated", "/keys/" + res.priv_name, "View key -> E export SD", cfg::COL_GREEN);
             } else {
@@ -181,6 +259,9 @@ void runKeyDetailScreen(const std::string& priv_name) {
     while (!pub.empty() && (pub.back() == '\n' || pub.back() == '\r')) {
         pub.pop_back();
     }
+    auto key_info = SshEngine::inspectStoredKey(priv_name);
+    size_t priv_bytes = priv.size();
+    ssh_policy::secureClearString(priv);
 
     std::vector<std::string> lines;
     if (has_pub && !pub.empty()) {
@@ -189,7 +270,7 @@ void runKeyDetailScreen(const std::string& priv_name) {
         }
     }
 
-    constexpr size_t kMaxVis = 5;
+    constexpr size_t kMaxVis = 4;
     size_t scroll = 0;
     ui::waitKeyRelease();
 
@@ -198,22 +279,27 @@ void runKeyDetailScreen(const std::string& priv_name) {
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader(priv_name.c_str());
 
-        cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
-        std::string info = "Priv: " + std::to_string(priv.size()) + " B   " +
-                           (has_pub ? ("Pub: " + std::to_string(pub.size()) + " B") : "Pub: none");
-        cv.drawString(ui::fitCols(info, 29).c_str(), 8, 25);
+        cv.setTextColor(key_info.is_legacy ? cfg::COL_YELLOW : cfg::COL_CYAN, cfg::COL_BG);
+        std::string type_line = "Type: " + key_info.label + (key_info.is_legacy ? " [LEGACY]" : "");
+        cv.drawString(ui::fitCols(type_line, 27).c_str(), 8, 25);
+
         cv.setTextDatum(top_right);
         cv.setTextColor(has_pub ? cfg::COL_GREEN : cfg::COL_YELLOW, cfg::COL_BG);
         cv.drawString(has_pub ? "PRIV+PUB" : "PRIV", 232, 25);
         cv.setTextDatum(top_left);
 
+        cv.setTextColor(cfg::COL_GRAY, cfg::COL_BG);
+        std::string info = "Priv: " + std::to_string(priv_bytes) + " B   " +
+                           (has_pub ? ("Pub: " + std::to_string(pub.size()) + " B") : "Pub: none");
+        cv.drawString(ui::fitCols(info, 37).c_str(), 8, 39);
+
         if (lines.empty()) {
             cv.setTextColor(cfg::COL_YELLOW, cfg::COL_BG);
-            cv.drawString("No .pub sidecar found", 8, 44);
+            cv.drawString("No .pub sidecar found", 8, 56);
         } else {
             for (size_t i = 0; i < kMaxVis && (scroll + i) < lines.size(); ++i) {
                 cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
-                cv.drawString(lines[scroll + i].c_str(), 8, 42 + static_cast<int>(i) * 14);
+                cv.drawString(lines[scroll + i].c_str(), 8, 55 + static_cast<int>(i) * 14);
             }
         }
 
@@ -340,7 +426,7 @@ void runKeyImportSdScreen() {
 }
 
 void runKeysScreen() {
-    auto keys = storage::listKeys(false);
+    auto keys = loadKeyDisplayEntries();
     int cursor = 0;
     int scroll = 0;
     constexpr int kMaxVis = 5;
@@ -358,14 +444,7 @@ void runKeysScreen() {
             for (int i = 0; i < kMaxVis && (scroll + i) < static_cast<int>(keys.size()); ++i) {
                 int idx = scroll + i;
                 int y = 26 + i * 18;
-                bool sel = (idx == cursor);
-                if (sel) {
-                    cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
-                    cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
-                } else {
-                    cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
-                }
-                cv.drawString(ui::fitCols(keys[idx], 34).c_str(), 10, y + 2);
+                drawKeyListRow(cv, y, idx == cursor, keys[idx]);
             }
         }
         ui::drawHints("G:Gen I:SD Enter", "D:Del `:Back");
@@ -380,12 +459,12 @@ void runKeysScreen() {
         }
         if (lc == 'g') {
             runKeyGenDialog();
-            keys = storage::listKeys(false);
+            keys = loadKeyDisplayEntries();
             cursor = scroll = 0;
             ui::waitKeyRelease();
         } else if (lc == 'i') {
             runKeyImportSdScreen();
-            keys = storage::listKeys(false);
+            keys = loadKeyDisplayEntries();
             if (cursor >= static_cast<int>(keys.size())) {
                 cursor = keys.empty() ? 0 : static_cast<int>(keys.size()) - 1;
             }
@@ -400,15 +479,16 @@ void runKeysScreen() {
             if (cursor >= scroll + kMaxVis) scroll = cursor - kMaxVis + 1;
             if (cursor < scroll) scroll = 0;
         } else if (lc == 'd' && !keys.empty()) {
-            if (ui::promptConfirm("Delete Key?", keys[cursor], "Deletes private & .pub")) {
-                storage::deleteKeyPair(keys[cursor]);
-                keys = storage::listKeys(false);
+            if (ui::promptConfirm("Delete Key?", keys[cursor].name, "Deletes private & .pub")) {
+                storage::deleteKeyPair(keys[cursor].name);
+                keys = loadKeyDisplayEntries();
                 if (cursor >= static_cast<int>(keys.size()) && cursor > 0) --cursor;
                 if (cursor < scroll) scroll = cursor;
             }
             ui::waitKeyRelease();
         } else if (k.enter && !keys.empty()) {
-            runKeyDetailScreen(keys[cursor]);
+            runKeyDetailScreen(keys[cursor].name);
+            keys = loadKeyDisplayEntries();
             ui::waitKeyRelease();
         }
         delay(25);
@@ -418,36 +498,42 @@ void runKeysScreen() {
 // ── Host Editor & Picker ──────────────────────────────────────────────
 
 std::string pickKeyDialog(const std::string& current) {
-    auto keys = storage::listKeys(false);
-    std::vector<std::string> opts;
-    opts.push_back("(none - password auth)");
-    for (const auto& k : keys) opts.push_back(k);
+    auto keys = loadKeyDisplayEntries();
+    int total = static_cast<int>(keys.size()) + 1;
 
     int sel = 0;
-    for (size_t i = 1; i < opts.size(); ++i) {
-        if (opts[i] == current) {
-            sel = static_cast<int>(i);
+    for (size_t i = 0; i < keys.size(); ++i) {
+        if (keys[i].name == current) {
+            sel = static_cast<int>(i) + 1;
             break;
         }
     }
 
     int scroll = 0;
     constexpr int kMaxVis = 5;
+    if (sel >= kMaxVis) {
+        scroll = sel - kMaxVis + 1;
+    }
     ui::waitKeyRelease();
     while (true) {
         auto& cv = ui::canvas();
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader("Select SSH Key");
-        for (int i = 0; i < kMaxVis && (scroll + i) < static_cast<int>(opts.size()); ++i) {
+        for (int i = 0; i < kMaxVis && (scroll + i) < total; ++i) {
             int idx = scroll + i;
             int y = 26 + i * 18;
-            if (idx == sel) {
-                cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
-                cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
+            bool is_sel = (idx == sel);
+            if (idx == 0) {
+                if (is_sel) {
+                    cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
+                    cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
+                } else {
+                    cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+                }
+                cv.drawString("(none - password auth)", 8, y + 2);
             } else {
-                cv.setTextColor(cfg::COL_CREAM, cfg::COL_BG);
+                drawKeyListRow(cv, y, is_sel, keys[idx - 1]);
             }
-            cv.drawString(ui::fitCols(opts[idx], 34).c_str(), 10, y + 2);
         }
         ui::drawHints("Enter select", "` cancel");
         cv.pushSprite(0, 0);
@@ -459,13 +545,71 @@ std::string pickKeyDialog(const std::string& current) {
             return current;
         }
         if (k.up) {
-            sel = (sel - 1 + static_cast<int>(opts.size())) % static_cast<int>(opts.size());
+            sel = (sel - 1 + total) % total;
             if (sel < scroll) scroll = sel;
+            if (sel >= scroll + kMaxVis) scroll = std::max(0, total - kMaxVis);
         } else if (k.down) {
-            sel = (sel + 1) % static_cast<int>(opts.size());
+            sel = (sel + 1) % total;
             if (sel >= scroll + kMaxVis) scroll = sel - kMaxVis + 1;
+            if (sel < scroll) scroll = 0;
         } else if (k.enter) {
-            return sel == 0 ? "" : opts[sel];
+            return sel == 0 ? "" : keys[sel - 1].name;
+        }
+        delay(25);
+    }
+}
+
+void editLegacyAlgosDialog(uint32_t& mask) {
+    const auto* opts = ssh_legacy::options();
+    int count = static_cast<int>(ssh_legacy::optionCount());
+    int cursor = 0;
+    int scroll = 0;
+    constexpr int kMaxVis = 5;
+    ui::waitKeyRelease();
+
+    while (true) {
+        auto& cv = ui::canvas();
+        cv.fillScreen(cfg::COL_BG);
+        std::string hdr = "Legacy Algos (" + std::to_string(ssh_legacy::countEnabled(mask)) +
+                          "/" + std::to_string(count) + ")";
+        ui::drawHeader(hdr.c_str());
+
+        for (int i = 0; i < kMaxVis && (scroll + i) < count; ++i) {
+            int idx = scroll + i;
+            int y = 26 + i * 18;
+            bool sel = (idx == cursor);
+            bool on = (mask & opts[idx].bit) != 0;
+            if (sel) {
+                cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
+                cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
+            } else {
+                cv.setTextColor(on ? cfg::COL_YELLOW : cfg::COL_CREAM, cfg::COL_BG);
+            }
+            std::string row = std::string(on ? "[X] " : "[ ] ") + opts[idx].label;
+            cv.drawString(ui::fitCols(row, 36).c_str(), 8, y + 2);
+        }
+        ui::drawHints("Enter/Spc toggle", "C:Clr  `:Back");
+        cv.pushSprite(0, 0);
+
+        KeyInput k = ui::pollInput();
+        ui::applyMenuNav(k);
+        char lc = k.ch ? static_cast<char>(std::tolower(static_cast<unsigned char>(k.ch))) : 0;
+        if (k.esc || k.btn_g0) {
+            ui::waitKeyRelease();
+            return;
+        }
+        if (k.up) {
+            cursor = (cursor - 1 + count) % count;
+            if (cursor < scroll) scroll = cursor;
+            if (cursor >= scroll + kMaxVis) scroll = std::max(0, count - kMaxVis);
+        } else if (k.down) {
+            cursor = (cursor + 1) % count;
+            if (cursor >= scroll + kMaxVis) scroll = cursor - kMaxVis + 1;
+            if (cursor < scroll) scroll = 0;
+        } else if (k.enter || k.ch == ' ') {
+            mask ^= opts[cursor].bit;
+        } else if (lc == 'c') {
+            mask = 0;
         }
         delay(25);
     }
@@ -474,45 +618,95 @@ std::string pickKeyDialog(const std::string& current) {
 bool editHostForm(HostProfile& p, bool is_new) {
     if (is_new) {
         p.legacy = storage::loadDefaultLegacy();
+        p.legacy_algos = 0;
     }
+
+    enum FieldId {
+        FIELD_HOST = 0,
+        FIELD_USER,
+        FIELD_PASS,
+        FIELD_PORT,
+        FIELD_KEY,
+        FIELD_LEGACY,
+        FIELD_LEGACY_ALGOS,
+        FIELD_ALIAS,
+        FIELD_SAVE,
+    };
+
     int cursor = 0;
     int scroll = 0;
-    constexpr int kFields = 8;
     constexpr int kMaxVis = 5;
     ui::waitKeyRelease();
 
     while (true) {
+        std::vector<FieldId> fields = {
+            FIELD_HOST, FIELD_USER, FIELD_PASS, FIELD_PORT, FIELD_KEY, FIELD_LEGACY
+        };
+        if (p.legacy) {
+            fields.push_back(FIELD_LEGACY_ALGOS);
+        }
+        fields.push_back(FIELD_ALIAS);
+        fields.push_back(FIELD_SAVE);
+
+        int nfields = static_cast<int>(fields.size());
+        if (cursor >= nfields) cursor = nfields - 1;
+        if (cursor < scroll) scroll = cursor;
+        if (cursor >= scroll + kMaxVis) scroll = std::max(0, cursor - kMaxVis + 1);
+        if (scroll + kMaxVis > nfields) scroll = std::max(0, nfields - kMaxVis);
+
         auto& cv = ui::canvas();
         cv.fillScreen(cfg::COL_BG);
         ui::drawHeader(is_new ? "New SSH Host" : "Edit SSH Host");
 
-        const char* labels[kFields] = {
-            "Host", "User", "Password", "Port", "SSH Key", "Legacy SSH", "Alias", "[ Save Host ]"
-        };
-        std::string vals[kFields] = {
-            p.host,
-            p.user,
-            p.password.empty() ? "(prompt)" : std::string(std::min<size_t>(p.password.size(), 10), '*'),
-            std::to_string(p.port),
-            p.key_file.empty() ? "(none)" : p.key_file,
-            p.legacy ? "[X] Allow ssh-rsa/CBC" : "[ ] Modern only",
-            p.name,
-            ""
-        };
-
-        for (int i = 0; i < kMaxVis && (scroll + i) < kFields; ++i) {
+        for (int i = 0; i < kMaxVis && (scroll + i) < nfields; ++i) {
             int idx = scroll + i;
+            FieldId fid = fields[idx];
             int y = 26 + i * 18;
             bool sel = (idx == cursor);
+            std::string row;
+            uint16_t fg = cfg::COL_CREAM;
+
+            switch (fid) {
+            case FIELD_HOST:
+                row = "Host: " + p.host;
+                break;
+            case FIELD_USER:
+                row = "User: " + p.user;
+                break;
+            case FIELD_PASS:
+                row = "Password: " +
+                      (p.password.empty() ? std::string("(prompt)")
+                                          : std::string(std::min<size_t>(p.password.size(), 10), '*'));
+                break;
+            case FIELD_PORT:
+                row = "Port: " + std::to_string(p.port);
+                break;
+            case FIELD_KEY:
+                row = "SSH Key: " + (p.key_file.empty() ? std::string("(none)") : p.key_file);
+                break;
+            case FIELD_LEGACY:
+                row = std::string("Legacy SSH: ") +
+                      (p.legacy ? "[X] Enabled (custom)" : "[ ] Modern (strict)");
+                if (p.legacy) fg = cfg::COL_YELLOW;
+                break;
+            case FIELD_LEGACY_ALGOS:
+                row = "  Legacy Algos: " + ssh_legacy::summarizeMask(p.legacy_algos);
+                fg = (p.legacy_algos == 0) ? cfg::COL_YELLOW : cfg::COL_CYAN;
+                break;
+            case FIELD_ALIAS:
+                row = "Alias: " + p.name;
+                break;
+            case FIELD_SAVE:
+                row = "[ Save Host ]";
+                fg = cfg::COL_GREEN;
+                break;
+            }
+
             if (sel) {
                 cv.fillRect(4, y - 2, 232, 16, cfg::COL_ORANGE);
                 cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
             } else {
-                cv.setTextColor(idx == 7 ? cfg::COL_GREEN : cfg::COL_CREAM, cfg::COL_BG);
-            }
-            std::string row = std::string(labels[idx]);
-            if (!vals[idx].empty()) {
-                row += ": " + vals[idx];
+                cv.setTextColor(fg, cfg::COL_BG);
             }
             cv.drawString(ui::fitCols(row, 37).c_str(), 8, y + 2);
         }
@@ -529,35 +723,50 @@ bool editHostForm(HostProfile& p, bool is_new) {
             return false;
         }
         if (k.up) {
-            cursor = (cursor - 1 + kFields) % kFields;
+            cursor = (cursor - 1 + nfields) % nfields;
             if (cursor < scroll) scroll = cursor;
-            if (cursor >= scroll + kMaxVis) scroll = kFields - kMaxVis;
+            if (cursor >= scroll + kMaxVis) scroll = std::max(0, nfields - kMaxVis);
         } else if (k.down) {
-            cursor = (cursor + 1) % kFields;
+            cursor = (cursor + 1) % nfields;
             if (cursor >= scroll + kMaxVis) scroll = cursor - kMaxVis + 1;
             if (cursor < scroll) scroll = 0;
-        } else if (lc == 's' || (k.enter && cursor == 7)) {
-            if (p.host.empty() || p.user.empty()) {
-                ui::showToast("Missing Fields", "Host and User are required", "", cfg::COL_RED);
-                continue;
-            }
-            return true;
-        } else if (k.enter || (k.ch == ' ' && cursor == 5)) {
-            if (cursor == 0) ui::promptText("Host / IP", "e.g. 192.168.1.10", p.host, false, 63);
-            else if (cursor == 1) ui::promptText("Username", "e.g. root", p.user, false, 32);
-            else if (cursor == 2) ui::promptText("Password", "Leave empty to prompt on connect", p.password, true, 63);
-            else if (cursor == 3) {
-                std::string ps = std::to_string(p.port);
-                if (ui::promptText("SSH Port", "1 - 65535", ps, false, 5)) {
-                    int v = std::atoi(ps.c_str());
-                    if (v >= 1 && v <= 65535) p.port = static_cast<uint16_t>(v);
+        } else {
+            FieldId cur_fid = fields[cursor];
+            if (lc == 's' || (k.enter && cur_fid == FIELD_SAVE)) {
+                if (p.host.empty() || p.user.empty()) {
+                    ui::showToast("Missing Fields", "Host and User are required", "", cfg::COL_RED);
+                    continue;
                 }
-            } else if (cursor == 4) {
-                p.key_file = pickKeyDialog(p.key_file);
-            } else if (cursor == 5) {
-                p.legacy = !p.legacy;
-            } else if (cursor == 6) {
-                ui::promptText("Alias (optional)", "Display name in host list", p.name, false, 32);
+                if (p.legacy && p.legacy_algos == 0) {
+                    ui::showToast("Legacy SSH Empty",
+                                  "Pick >=1 protocol in Legacy Algos",
+                                  "or disable Legacy SSH",
+                                  cfg::COL_YELLOW);
+                    continue;
+                }
+                if (!p.legacy) {
+                    p.legacy_algos = 0;
+                }
+                return true;
+            } else if (k.enter || (k.ch == ' ' && cur_fid == FIELD_LEGACY)) {
+                if (cur_fid == FIELD_HOST) ui::promptText("Host / IP", "e.g. 192.168.1.10", p.host, false, 63);
+                else if (cur_fid == FIELD_USER) ui::promptText("Username", "e.g. root", p.user, false, 32);
+                else if (cur_fid == FIELD_PASS) ui::promptText("Password", "Leave empty to prompt on connect", p.password, true, 63);
+                else if (cur_fid == FIELD_PORT) {
+                    std::string ps = std::to_string(p.port);
+                    if (ui::promptText("SSH Port", "1 - 65535", ps, false, 5)) {
+                        int v = std::atoi(ps.c_str());
+                        if (v >= 1 && v <= 65535) p.port = static_cast<uint16_t>(v);
+                    }
+                } else if (cur_fid == FIELD_KEY) {
+                    p.key_file = pickKeyDialog(p.key_file);
+                } else if (cur_fid == FIELD_LEGACY) {
+                    p.legacy = !p.legacy;
+                } else if (cur_fid == FIELD_LEGACY_ALGOS) {
+                    editLegacyAlgosDialog(p.legacy_algos);
+                } else if (cur_fid == FIELD_ALIAS) {
+                    ui::promptText("Alias (optional)", "Display name in host list", p.name, false, 32);
+                }
             }
         }
         delay(25);
@@ -568,19 +777,26 @@ bool editHostForm(HostProfile& p, bool is_new) {
 
 int runSessionOverlay() {
     auto& cv = ui::canvas();
-    const char* items[] = {"Resume Terminal", "Send Ctrl-C (^C)", "Send ESC", "Disconnect"};
+    const char* items[] = {
+        "Resume Terminal",
+        "Send Ctrl-C (^C)",
+        "Send ESC",
+        "Crypto Info",
+        "Disconnect"
+    };
+    constexpr int kItems = 5;
     int sel = 0;
     ui::waitKeyRelease();
     while (true) {
-        cv.fillRect(30, 24, 180, 90, cfg::COL_DARK);
-        cv.drawRect(30, 24, 180, 90, cfg::COL_ORANGE);
-        for (int i = 0; i < 4; ++i) {
-            int y = 32 + i * 19;
+        cv.fillRect(30, 18, 180, 102, cfg::COL_DARK);
+        cv.drawRect(30, 18, 180, 102, cfg::COL_ORANGE);
+        for (int i = 0; i < kItems; ++i) {
+            int y = 25 + i * 18;
             if (i == sel) {
                 cv.fillRect(36, y - 2, 168, 16, cfg::COL_ORANGE);
                 cv.setTextColor(cfg::COL_BG, cfg::COL_ORANGE);
             } else {
-                cv.setTextColor(i == 3 ? cfg::COL_RED : cfg::COL_CREAM, cfg::COL_DARK);
+                cv.setTextColor(i == (kItems - 1) ? cfg::COL_RED : cfg::COL_CREAM, cfg::COL_DARK);
             }
             cv.drawString(items[i], 44, y + 2);
         }
@@ -592,8 +808,8 @@ int runSessionOverlay() {
             ui::waitKeyRelease();
             return 0;
         }
-        if (k.up) sel = (sel + 3) % 4;
-        if (k.down) sel = (sel + 1) % 4;
+        if (k.up) sel = (sel + kItems - 1) % kItems;
+        if (k.down) sel = (sel + 1) % kItems;
         if (k.enter) {
             ui::waitKeyRelease();
             return sel;
@@ -732,6 +948,11 @@ void runSshSession(const HostProfile& profile) {
                 const uint8_t esc = 0x1B;
                 g_ssh.writeTx(&esc, 1);
             } else if (action == 3) {
+                auto neg = g_ssh.negotiatedInfo();
+                std::string l1 = "KEX: " + neg.kex + "\nHostKey: " + neg.hostkey;
+                std::string l2 = "Cipher: " + neg.cipher + "\nMAC: " + neg.hmac;
+                ui::showToast("SSH Crypto Info", l1, l2, cfg::COL_CYAN);
+            } else if (action == 4) {
                 std::string saved_log = logger.active() ? logger.path() : "";
                 logger.stop();
                 g_ssh.disconnect();

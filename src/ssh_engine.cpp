@@ -1,6 +1,7 @@
 #include "ssh_engine.h"
 
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 #include <freertos/task.h>
@@ -14,47 +15,15 @@
 
 namespace {
 
-// Modern algorithms supported by LibSSH-ESP32 (libssh 0.11.5 / mbedTLS)
-constexpr const char* kModernKex =
-    "curve25519-sha256,curve25519-sha256@libssh.org,"
-    "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,"
-    "diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256,"
-    "diffie-hellman-group16-sha512,diffie-hellman-group18-sha512";
-
-constexpr const char* kModernHostKeys =
-    "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,"
-    "ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256";
-
-constexpr const char* kModernCiphers =
-    "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,"
-    "aes128-gcm@openssh.com,aes256-ctr,aes128-ctr";
-
-constexpr const char* kModernHmacs =
-    "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,"
-    "hmac-sha2-256,hmac-sha2-512";
-
-// Legacy mode appends ssh-rsa, DH group1/14 sha1, AES-CBC, HMAC-SHA1
-constexpr const char* kLegacyKex =
-    "curve25519-sha256,curve25519-sha256@libssh.org,"
-    "ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,"
-    "diffie-hellman-group-exchange-sha256,diffie-hellman-group14-sha256,"
-    "diffie-hellman-group14-sha1,diffie-hellman-group1-sha1,"
-    "diffie-hellman-group-exchange-sha1";
-
-constexpr const char* kLegacyHostKeys =
-    "ssh-ed25519,ecdsa-sha2-nistp256,ecdsa-sha2-nistp384,"
-    "ecdsa-sha2-nistp521,rsa-sha2-512,rsa-sha2-256,ssh-rsa";
-
-constexpr const char* kLegacyCiphers =
-    "chacha20-poly1305@openssh.com,aes256-gcm@openssh.com,"
-    "aes128-gcm@openssh.com,aes256-ctr,aes128-ctr,"
-    "aes256-cbc,aes192-cbc,aes128-cbc";
-
-constexpr const char* kLegacyHmacs =
-    "hmac-sha2-256-etm@openssh.com,hmac-sha2-512-etm@openssh.com,"
-    "hmac-sha2-256,hmac-sha2-512,hmac-sha1-etm@openssh.com,hmac-sha1";
-
 constexpr uint32_t kSshTaskStackBytes = 32768;
+// mbedtls_mpi stores RSA-3072/4096 limbs on the heap; upstream LibSSH-ESP32 keygen2 uses 16 KB stack.
+constexpr uint32_t kKeyGenTaskStackBytes = 16384;
+
+std::string formatHeapDiag() {
+    size_t free_kb = ESP.getFreeHeap() / 1024;
+    size_t max_kb = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT) / 1024;
+    return "(free " + std::to_string(free_kb) + "KB, max " + std::to_string(max_kb) + "KB)";
+}
 
 struct KeyGenTaskCtx {
     SshKeyKind kind;
@@ -67,7 +36,16 @@ void keyGenTaskFn(void* arg) {
     auto* ctx = static_cast<KeyGenTaskCtx*>(arg);
     enum ssh_keytypes_e ktype = SSH_KEYTYPE_ED25519;
     int param = 0;
-    if (ctx->kind == SshKeyKind::ECDSA_P256) {
+    if (ctx->kind == SshKeyKind::ECDSA_P384) {
+        ktype = SSH_KEYTYPE_ECDSA_P384;
+        param = 384;
+    } else if (ctx->kind == SshKeyKind::RSA_3072) {
+        ktype = SSH_KEYTYPE_RSA;
+        param = 3072;
+    } else if (ctx->kind == SshKeyKind::RSA_4096) {
+        ktype = SSH_KEYTYPE_RSA;
+        param = 4096;
+    } else if (ctx->kind == SshKeyKind::ECDSA_P256) {
         ktype = SSH_KEYTYPE_ECDSA_P256;
         param = 256;
     } else if (ctx->kind == SshKeyKind::RSA_2048) {
@@ -79,7 +57,7 @@ void keyGenTaskFn(void* arg) {
     int rc = ssh_pki_generate(ktype, param, &key);
     if (rc != SSH_OK || key == nullptr) {
         ctx->result.ok = false;
-        ctx->result.error = "ssh_pki_generate failed";
+        ctx->result.error = "ssh_pki_generate failed " + formatHeapDiag();
         xSemaphoreGive(ctx->done);
         vTaskDelete(nullptr);
         return;
@@ -88,17 +66,25 @@ void keyGenTaskFn(void* arg) {
     char* priv_b64 = nullptr;
     rc = ssh_pki_export_privkey_base64_format(
         key, nullptr, nullptr, nullptr, &priv_b64, SSH_FILE_FORMAT_OPENSSH);
-    if (rc != SSH_OK || priv_b64 == nullptr) {
+    if (rc != SSH_OK || priv_b64 == nullptr || priv_b64[0] == '\0') {
+        if (priv_b64) {
+            ssh_policy::secureZero(priv_b64, std::strlen(priv_b64));
+            ssh_string_free_char(priv_b64);
+            priv_b64 = nullptr;
+        }
         rc = ssh_pki_export_privkey_base64(key, nullptr, nullptr, nullptr, &priv_b64);
     }
 
     char* pub_b64 = nullptr;
     int pub_rc = ssh_pki_export_pubkey_base64(key, &pub_b64);
     const char* type_str = ssh_key_type_to_char(ssh_key_type(key));
-    if (!type_str) type_str = "ssh-key";
 
-    if (rc != SSH_OK || priv_b64 == nullptr || pub_rc != SSH_OK || pub_b64 == nullptr) {
-        if (priv_b64) ssh_string_free_char(priv_b64);
+    if (rc != SSH_OK || priv_b64 == nullptr || priv_b64[0] == '\0' ||
+        pub_rc != SSH_OK || pub_b64 == nullptr || pub_b64[0] == '\0' || type_str == nullptr) {
+        if (priv_b64) {
+            ssh_policy::secureZero(priv_b64, std::strlen(priv_b64));
+            ssh_string_free_char(priv_b64);
+        }
         if (pub_b64) ssh_string_free_char(pub_b64);
         ssh_key_free(key);
         ctx->result.ok = false;
@@ -111,15 +97,32 @@ void keyGenTaskFn(void* arg) {
     std::string priv_str(priv_b64);
     std::string pub_line = std::string(type_str) + " " + pub_b64 + " cardputer-adv\n";
 
+    ssh_policy::secureZero(priv_b64, std::strlen(priv_b64));
     ssh_string_free_char(priv_b64);
     ssh_string_free_char(pub_b64);
     ssh_key_free(key);
 
-    if (!storage::writeKeyFile(ctx->name, priv_str) ||
-        !storage::writeKeyFile(ctx->name + ".pub", pub_line)) {
+    auto info = ssh_policy::inspectSshPubLine(pub_line);
+    if (!info.valid || (ktype == SSH_KEYTYPE_RSA && info.rsa_bits != param)) {
+        ssh_policy::secureClearString(priv_str);
+        ctx->result.ok = false;
+        ctx->result.error = "Key verification failed";
+        xSemaphoreGive(ctx->done);
+        vTaskDelete(nullptr);
+        return;
+    }
+
+    if (!storage::writeKeyFile(ctx->name, priv_str)) {
+        ssh_policy::secureClearString(priv_str);
         ctx->result.ok = false;
         ctx->result.error = "Flash write failed";
+    } else if (!storage::writeKeyFile(ctx->name + ".pub", pub_line)) {
+        ssh_policy::secureClearString(priv_str);
+        storage::deleteKeyPair(ctx->name);
+        ctx->result.ok = false;
+        ctx->result.error = "Public key write failed";
     } else {
+        ssh_policy::secureClearString(priv_str);
         ctx->result.ok = true;
         ctx->result.priv_name = ctx->name;
         ctx->result.pub_line = pub_line;
@@ -207,6 +210,14 @@ void SshEngine::answerInputPrompt(bool submitted, const std::string& value) {
     xSemaphoreGive(mtx);
 }
 
+SshEngine::NegotiatedInfo SshEngine::negotiatedInfo() const {
+    auto mtx = static_cast<SemaphoreHandle_t>(mutex_);
+    xSemaphoreTake(mtx, portMAX_DELAY);
+    NegotiatedInfo out = negotiated_;
+    xSemaphoreGive(mtx);
+    return out;
+}
+
 size_t SshEngine::ringPush(RingBuf& rb, const uint8_t* src, size_t len) {
     size_t space = rb.cap - rb.count;
     size_t n = std::min(len, space);
@@ -259,6 +270,7 @@ bool SshEngine::startConnect(const HostProfile& profile) {
     tx_.head = tx_.tail = tx_.count = 0;
     host_prompt_answered_ = false;
     input_prompt_answered_ = false;
+    negotiated_ = NegotiatedInfo{};
     xSemaphoreGive(mtx);
 
     TaskHandle_t handle = nullptr;
@@ -319,7 +331,7 @@ bool SshEngine::waitInputValue(const std::string& title, const std::string& sub,
             xSemaphoreTake(mtx, portMAX_DELAY);
             bool ok = input_prompt_submitted_;
             out_val = input_prompt_value_;
-            input_prompt_value_.clear();
+            ssh_policy::secureClearString(input_prompt_value_);
             xSemaphoreGive(mtx);
             return ok;
         }
@@ -347,22 +359,22 @@ void SshEngine::runSession() {
     ssh_options_set(session, SSH_OPTIONS_STRICTHOSTKEYCHECK, &strict_check);
     ssh_options_set(session, SSH_OPTIONS_PROCESS_CONFIG, &strict_check);
 
-    if (profile_.legacy) {
-        ssh_options_set(session, SSH_OPTIONS_KEY_EXCHANGE, kLegacyKex);
-        ssh_options_set(session, SSH_OPTIONS_HOSTKEYS, kLegacyHostKeys);
-        ssh_options_set(session, SSH_OPTIONS_PUBLICKEY_ACCEPTED_TYPES, kLegacyHostKeys);
-        ssh_options_set(session, SSH_OPTIONS_CIPHERS_C_S, kLegacyCiphers);
-        ssh_options_set(session, SSH_OPTIONS_CIPHERS_S_C, kLegacyCiphers);
-        ssh_options_set(session, SSH_OPTIONS_HMAC_C_S, kLegacyHmacs);
-        ssh_options_set(session, SSH_OPTIONS_HMAC_S_C, kLegacyHmacs);
-    } else {
-        ssh_options_set(session, SSH_OPTIONS_KEY_EXCHANGE, kModernKex);
-        ssh_options_set(session, SSH_OPTIONS_HOSTKEYS, kModernHostKeys);
-        ssh_options_set(session, SSH_OPTIONS_PUBLICKEY_ACCEPTED_TYPES, kModernHostKeys);
-        ssh_options_set(session, SSH_OPTIONS_CIPHERS_C_S, kModernCiphers);
-        ssh_options_set(session, SSH_OPTIONS_CIPHERS_S_C, kModernCiphers);
-        ssh_options_set(session, SSH_OPTIONS_HMAC_C_S, kModernHmacs);
-        ssh_options_set(session, SSH_OPTIONS_HMAC_S_C, kModernHmacs);
+    auto pol = ssh_policy::buildAlgoPolicy(profile_.legacy, profile_.legacy_algos);
+    bool opt_ok =
+        ssh_options_set(session, SSH_OPTIONS_KEY_EXCHANGE, pol.kex.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_HOSTKEYS, pol.hostkeys.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_PUBLICKEY_ACCEPTED_TYPES, pol.hostkeys.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_CIPHERS_C_S, pol.ciphers.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_CIPHERS_S_C, pol.ciphers.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_HMAC_C_S, pol.hmacs.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_HMAC_S_C, pol.hmacs.c_str()) == 0 &&
+        ssh_options_set(session, SSH_OPTIONS_RSA_MIN_SIZE, &pol.rsa_min_size) == 0;
+    if (!opt_ok) {
+        std::string err = ssh_get_error(session);
+        if (err.empty()) err = "Invalid SSH crypto policy";
+        ssh_free(session);
+        setState(State::ERROR, "Policy error", err);
+        return;
     }
 
     setState(State::CONNECTING, "TCP + SSH handshake...");
@@ -396,6 +408,19 @@ void SshEngine::runSession() {
     const char* kt = ssh_key_type_to_char(ssh_key_type(srv_pubkey));
     std::string key_type = kt ? kt : "unknown";
     ssh_key_free(srv_pubkey);
+
+    {
+        const char* kex_s = ssh_get_kex_algo(session);
+        const char* ciph_s = ssh_get_cipher_in(session);
+        const char* hmac_s = ssh_get_hmac_in(session);
+        auto mtx = static_cast<SemaphoreHandle_t>(mutex_);
+        xSemaphoreTake(mtx, portMAX_DELAY);
+        negotiated_.kex = kex_s ? kex_s : "unknown";
+        negotiated_.hostkey = key_type;
+        negotiated_.cipher = ciph_s ? ciph_s : "unknown";
+        negotiated_.hmac = hmac_s ? hmac_s : "unknown";
+        xSemaphoreGive(mtx);
+    }
 
     std::string saved_fp = storage::findKnownHostFingerprint(profile_.host, profile_.port);
     if (saved_fp != fp_str) {
@@ -445,7 +470,9 @@ void SshEngine::runSession() {
                 krc = ssh_pki_import_privkey_base64(
                     key_b64.c_str(), passphrase.c_str(), nullptr, nullptr, &privkey);
             }
+            ssh_policy::secureClearString(passphrase);
         }
+        ssh_policy::secureClearString(key_b64);
 
         if (krc == SSH_OK && privkey != nullptr) {
             setState(State::CONNECTING, "Auth with key...");
@@ -460,6 +487,7 @@ void SshEngine::runSession() {
         if (pw.empty()) {
             std::string sub = profile_.user + "@" + profile_.host;
             if (!waitInputValue("SSH Password", sub, true, pw)) {
+                ssh_policy::secureClearString(pw);
                 ssh_disconnect(session);
                 ssh_free(session);
                 setState(State::DISCONNECTED, "Auth cancelled");
@@ -484,17 +512,20 @@ void SshEngine::runSession() {
                     } else {
                         std::string ptxt = prompt ? prompt : "Response:";
                         if (!waitInputValue("Auth Prompt", ptxt, echo == 0, ans)) {
+                            ssh_policy::secureClearString(ans);
                             kbd = SSH_AUTH_DENIED;
                             break;
                         }
                     }
                     ssh_userauth_kbdint_setanswer(session, i, ans.c_str());
+                    ssh_policy::secureClearString(ans);
                 }
                 if (kbd == SSH_AUTH_DENIED) break;
                 kbd = ssh_userauth_kbdint(session, nullptr, nullptr);
             }
             auth_rc = kbd;
         }
+        ssh_policy::secureClearString(pw);
     }
 
     if (auth_rc != SSH_AUTH_SUCCESS || stop_requested_) {
@@ -577,7 +608,8 @@ void SshEngine::runSession() {
     setState(State::DISCONNECTED, "Session closed");
 }
 
-KeyGenResult SshEngine::generateKeyPair(SshKeyKind kind, const std::string& name) {
+KeyGenResult SshEngine::generateKeyPair(SshKeyKind kind, const std::string& name,
+                                          KeyGenTickCb tick_cb, void* tick_ctx) {
     KeyGenTaskCtx ctx;
     ctx.kind = kind;
     ctx.name = name;
@@ -588,16 +620,79 @@ KeyGenResult SshEngine::generateKeyPair(SshKeyKind kind, const std::string& name
         return r;
     }
 
+    // Run at tskIDLE_PRIORITY (0) so RSA-3072/4096 prime generation shares CPU with IDLE1
+    // and avoids triggering the ESP32-S3 Task Watchdog Timer.
     BaseType_t ok = xTaskCreatePinnedToCore(
-        keyGenTaskFn, "ssh_keygen", kSshTaskStackBytes, &ctx, 2, nullptr, 1);
+        keyGenTaskFn, "ssh_keygen", kKeyGenTaskStackBytes, &ctx, tskIDLE_PRIORITY, nullptr, 1);
     if (ok != pdPASS) {
         vSemaphoreDelete(ctx.done);
         KeyGenResult r;
-        r.error = "Task alloc failed";
+        r.error = "Task alloc failed " + formatHeapDiag();
         return r;
     }
 
-    xSemaphoreTake(ctx.done, portMAX_DELAY);
+    uint32_t t0 = millis();
+    uint32_t last_sec = UINT32_MAX;
+    while (xSemaphoreTake(ctx.done, pdMS_TO_TICKS(250)) != pdTRUE) {
+        if (tick_cb) {
+            uint32_t elapsed = (millis() - t0) / 1000;
+            if (elapsed != last_sec) {
+                last_sec = elapsed;
+                tick_cb(elapsed, tick_ctx);
+            }
+        }
+    }
     vSemaphoreDelete(ctx.done);
     return ctx.result;
+}
+
+ssh_policy::KeyAlgoInfo SshEngine::inspectStoredKey(const std::string& priv_name) {
+    std::string pub;
+    if (storage::readKeyFile(priv_name + ".pub", pub)) {
+        auto info = ssh_policy::inspectSshPubLine(pub);
+        if (info.valid) {
+            return info;
+        }
+    }
+
+    std::string priv;
+    if (storage::readKeyFile(priv_name, priv)) {
+        auto info = ssh_policy::inspectOpenSshPrivKey(priv);
+        if (info.valid) {
+            ssh_policy::secureClearString(priv);
+            return info;
+        }
+
+        bool looks_encrypted =
+            priv.find("ENCRYPTED") != std::string::npos ||
+            priv.find("Proc-Type: 4,ENCRYPTED") != std::string::npos;
+        if (!looks_encrypted) {
+            ssh_key k = nullptr;
+            if (ssh_pki_import_privkey_base64(priv.c_str(), nullptr, nullptr, nullptr, &k) == SSH_OK &&
+                k != nullptr) {
+                char* pub_b64 = nullptr;
+                const char* type_str = ssh_key_type_to_char(ssh_key_type(k));
+                if (type_str && ssh_pki_export_pubkey_base64(k, &pub_b64) == SSH_OK && pub_b64) {
+                    std::string line = std::string(type_str) + " " + pub_b64;
+                    info = ssh_policy::inspectSshPubLine(line);
+                }
+                if (pub_b64) ssh_string_free_char(pub_b64);
+                ssh_key_free(k);
+                if (info.valid) {
+                    ssh_policy::secureClearString(priv);
+                    return info;
+                }
+            }
+        }
+
+        info = ssh_policy::inspectPemHeaderOnly(priv);
+        ssh_policy::secureClearString(priv);
+        if (info.valid) {
+            return info;
+        }
+    }
+
+    ssh_policy::KeyAlgoInfo fallback;
+    fallback.label = "UNKNOWN";
+    return fallback;
 }
